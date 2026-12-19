@@ -9,4 +9,4 @@ export const firebaseConfig = {
   appId: "1:626497703521:web:7c6f12336754dac64ce420"
 };
 export const recaptchaSiteKey = "6Ld_o0suAAAAAMTZs0EoWtdXsxL95FHzzhIbANmv";
-export const recaptchaType = "v3";
+export const recaptchaType = "enterprise";
