@@ -80,13 +80,13 @@
             ".read": "(auth != null) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000) && (root.child('rooms/' + $code).child('requests/' + auth.uid).exists())"
           },
           "deck": {
-            ".validate": "(newData.val() === \"about\") || (newData.val() === \"opinion\") || (newData.val() === \"mixed\")"
+            ".validate": "(newData.val() === \"about\") || (newData.val() === \"opinion\") || (newData.val() === \"corporate\") || (newData.val() === \"couple\") || (newData.val() === \"popfood\") || (newData.val() === \"mixed\")"
           },
           "totalRounds": {
             ".validate": "(newData.val() === 5) || (newData.val() === 10) || (newData.val() === 15) || (newData.val() === 20)"
           },
           "timer": {
-            ".validate": "(newData.val() === 0) || (newData.val() === 20) || (newData.val() === 30)"
+            ".validate": "(newData.val() === 0) || (newData.val() === 15) || (newData.val() === 20) || (newData.val() === 30) || (newData.val() === 45) || (newData.val() === 60)"
           },
           "lastRequestAt": {
             ".write": "(auth != null) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000) && (newData.val() === now) && ((!data.exists()) || (data.val() < now - 3000)) && (!root.child('rooms/' + $code).child('requests/' + auth.uid).exists()) && (newData.parent().parent().child('requests/' + auth.uid).exists())",
@@ -189,7 +189,7 @@
           ".read": "(auth != null) && ((root.child('rooms/' + $code).child('slots/0').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/1').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/2').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/3').val() === auth.uid)) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000)",
           "$qid": {
             ".write": "(auth != null) && (root.child('rooms/' + $code).child('meta/hostUid').val() === auth.uid) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000)",
-            ".validate": "$qid.matches(/^[ao][0-9]{3}$/) && newData.val() === true"
+            ".validate": "$qid.matches(/^[aocrf][0-9]{3}$/) && newData.val() === true"
           }
         },
         "rounds": {
@@ -199,10 +199,10 @@
               ".write": "((auth != null) && (root.child('rooms/' + $code).child('meta/hostUid').val() === auth.uid) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000)) && (!data.exists()) && (newData.parent().parent().parent().child('state/game').val() + '_' + newData.parent().parent().parent().child('state/round').val() === $rid) && (root.child('questionBank/' + newData.child('type').val() + '/' + newData.child('qid').val()).exists())",
               ".validate": "(newData.hasChildren(['qid', 'type', 'options', 'at'])) && (newData.child('options/0').val() !== newData.child('options/1').val()) && (newData.child('options/0').val() !== newData.child('options/2').val()) && (newData.child('options/0').val() !== newData.child('options/3').val()) && (newData.child('options/1').val() !== newData.child('options/2').val()) && (newData.child('options/1').val() !== newData.child('options/3').val()) && (newData.child('options/2').val() !== newData.child('options/3').val())",
               "qid": {
-                ".validate": "newData.isString() && newData.val().matches(/^[ao][0-9]{3}$/)"
+                ".validate": "newData.isString() && newData.val().matches(/^[aocrf][0-9]{3}$/)"
               },
               "type": {
-                ".validate": "((newData.val() === \"about\") || (newData.val() === \"opinion\")) && ((newData.val() === 'about' && newData.parent().child('qid').val().beginsWith('a')) || (newData.val() === 'opinion' && newData.parent().child('qid').val().beginsWith('o')))"
+                ".validate": "(newData.val() === 'about' && newData.parent().child('qid').val().beginsWith('a')) || (newData.val() === 'opinion' && newData.parent().child('qid').val().beginsWith('o')) || (newData.val() === 'corporate' && newData.parent().child('qid').val().beginsWith('c')) || (newData.val() === 'couple' && newData.parent().child('qid').val().beginsWith('r')) || (newData.val() === 'popfood' && newData.parent().child('qid').val().beginsWith('f'))"
               },
               "at": {
                 ".validate": "newData.isNumber() && newData.val() === now"
@@ -210,7 +210,7 @@
               "options": {
                 ".validate": "newData.hasChildren(['0', '1', '2', '3'])",
                 "$i": {
-                  ".validate": "($i.matches(/^[0-3]$/)) && (newData.isString()) && (((newData.parent().parent().child('type').val() === 'opinion') && ((newData.val() === root.child('questionBank/opinion/' + newData.parent().parent().child('qid').val() + '/o/0').val()) || (newData.val() === root.child('questionBank/opinion/' + newData.parent().parent().child('qid').val() + '/o/1').val()) || (newData.val() === root.child('questionBank/opinion/' + newData.parent().parent().child('qid').val() + '/o/2').val()) || (newData.val() === root.child('questionBank/opinion/' + newData.parent().parent().child('qid').val() + '/o/3').val()))) || ((newData.parent().parent().child('type').val() === 'about') && ((newData.val() === 'NOBODY') || (newData.val() === root.child('rooms/' + $code).child('slots/0').val()) || (newData.val() === root.child('rooms/' + $code).child('slots/1').val()) || (newData.val() === root.child('rooms/' + $code).child('slots/2').val()) || (newData.val() === root.child('rooms/' + $code).child('slots/3').val()))))"
+                  ".validate": "($i.matches(/^[0-3]$/)) && (newData.isString()) && (((newData.parent().parent().child('type').val() !== 'about') && ((newData.val() === root.child('questionBank/' + newData.parent().parent().child('type').val() + '/' + newData.parent().parent().child('qid').val() + '/o/0').val()) || (newData.val() === root.child('questionBank/' + newData.parent().parent().child('type').val() + '/' + newData.parent().parent().child('qid').val() + '/o/1').val()) || (newData.val() === root.child('questionBank/' + newData.parent().parent().child('type').val() + '/' + newData.parent().parent().child('qid').val() + '/o/2').val()) || (newData.val() === root.child('questionBank/' + newData.parent().parent().child('type').val() + '/' + newData.parent().parent().child('qid').val() + '/o/3').val()))) || ((newData.parent().parent().child('type').val() === 'about') && ((newData.val() === 'NOBODY') || (newData.val() === root.child('rooms/' + $code).child('slots/0').val()) || (newData.val() === root.child('rooms/' + $code).child('slots/1').val()) || (newData.val() === root.child('rooms/' + $code).child('slots/2').val()) || (newData.val() === root.child('rooms/' + $code).child('slots/3').val()))))"
                 }
               },
               "$other": {

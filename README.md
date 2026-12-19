@@ -7,7 +7,7 @@ A free "think like the crowd" party game for 4 players. Every question has 4 opt
 ## How to play
 1. The host taps **Create game** and shares the room code (Share button) and the 4-digit PIN (sent separately, never in the link).
 2. Friends tap **Join game**, enter the code and PIN, and wait.
-3. The host taps **✅ Admit** for each friend (or ❌ Reject / 🚫 Ban), picks the deck, rounds and timer, then **Start game**. In the lobby, **Remove** frees a seat (that person may ask again) and **🚫 Ban** also blocks them from the room.
+3. The host taps **✅ Admit** for each friend (or ❌ Reject / 🚫 Ban), picks the deck (Mixed, About Us, Opinions, Corporate Politics, Couples & Relationships, Food & Pop Culture), rounds (5–20, default 20) and pick timer (15–60 s or off, default 30 s), then **Start game**. In the lobby, **Remove** frees a seat (that person may ask again) and **🚫 Ban** also blocks them from the room.
 4. Each round: pick an option, **Lock in** (permanent). When everyone has locked in (or the timer runs out) the picks are revealed.
 
 ## Admin: one room, one host

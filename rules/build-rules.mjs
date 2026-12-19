@@ -37,6 +37,10 @@ const STATUS_MATCHES_PHASE = (ph, st) => or(
   `${ph} === 'final' && ${st} === 'ended'`
 );
 const obj = (o) => ({ ...o, $other: NO });
+// Question decks: type -> qid prefix. "about" options are players; the others are 4 fixed options.
+const QTYPES = { about: 'a', opinion: 'o', corporate: 'c', couple: 'r', popfood: 'f' };
+const QID_RE = `/^[${Object.values(QTYPES).join('')}][0-9]{3}$/`;
+const TIMERS = [0, 15, 20, 30, 45, 60];
 
 // ---------- rooms/$code/meta ----------
 const metaCreate = and(
@@ -82,9 +86,9 @@ const meta = obj({
     // a player with a pending request may see whether the game is running
     '.read': and(signedIn, notExpired, `${R}.child('requests/' + auth.uid).exists()`),
   },
-  deck: { '.validate': oneOf('newData.val()', ['about', 'opinion', 'mixed']) },
+  deck: { '.validate': oneOf('newData.val()', [...Object.keys(QTYPES), 'mixed']) },
   totalRounds: { '.validate': oneOf('newData.val()', [5, 10, 15, 20]) },
-  timer: { '.validate': oneOf('newData.val()', [0, 20, 30]) },
+  timer: { '.validate': oneOf('newData.val()', TIMERS) },
   lastRequestAt: {
     // Any requester may set ONLY this field, to now, together with creating their own request.
     '.write': and(
@@ -269,7 +273,7 @@ const used = {
   '.read': memberRead,
   $qid: {
     '.write': hostAlive,
-    '.validate': "$qid.matches(/^[ao][0-9]{3}$/) && newData.val() === true",
+    '.validate': `$qid.matches(${QID_RE}) && newData.val() === true`,
   },
 };
 
@@ -289,13 +293,11 @@ const question = obj({
     `root.child('questionBank/' + ${qType} + '/' + ${qid}).exists()`
   ),
   '.validate': and("newData.hasChildren(['qid', 'type', 'options', 'at'])", ...optPairs),
-  qid: { '.validate': "newData.isString() && newData.val().matches(/^[ao][0-9]{3}$/)" },
+  qid: { '.validate': `newData.isString() && newData.val().matches(${QID_RE})` },
   type: {
-    '.validate': and(
-      oneOf('newData.val()', ['about', 'opinion']),
-      or("newData.val() === 'about' && newData.parent().child('qid').val().beginsWith('a')",
-         "newData.val() === 'opinion' && newData.parent().child('qid').val().beginsWith('o')")
-    ),
+    // the type must match the qid's prefix (a/o/c/r/f)
+    '.validate': or(...Object.entries(QTYPES).map(([t, p]) =>
+      `newData.val() === '${t}' && newData.parent().child('qid').val().beginsWith('${p}')`)),
   },
   at: { '.validate': isNow },
   options: {
@@ -306,8 +308,9 @@ const question = obj({
         'newData.isString()',
         or(
           and(
-            "newData.parent().parent().child('type').val() === 'opinion'",
-            or(...[0, 1, 2, 3].map((k) => `newData.val() === root.child('questionBank/opinion/' + newData.parent().parent().child('qid').val() + '/o/${k}').val()`))
+            // 4-option decks: every option must be one of that bank question's own options
+            "newData.parent().parent().child('type').val() !== 'about'",
+            or(...[0, 1, 2, 3].map((k) => `newData.val() === root.child('questionBank/' + newData.parent().parent().child('type').val() + '/' + newData.parent().parent().child('qid').val() + '/o/${k}').val()`))
           ),
           and(
             "newData.parent().parent().child('type').val() === 'about'",

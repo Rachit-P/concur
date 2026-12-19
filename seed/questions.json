@@ -764,5 +764,1361 @@
         "At home"
       ]
     }
+  },
+  "corporate": {
+    "c001": {
+      "q": "How long does a 'quick call' actually last?",
+      "o": [
+        "15 minutes",
+        "45 minutes",
+        "The whole afternoon",
+        "Becomes a weekly sync"
+      ]
+    },
+    "c002": {
+      "q": "Best excuse to skip a 7 pm meeting?",
+      "o": [
+        "Network issue",
+        "Doctor's appointment",
+        "Society meeting",
+        "Mom calling for dinner"
+      ]
+    },
+    "c003": {
+      "q": "What does 'Let's take this offline' really mean?",
+      "o": [
+        "Never discussing it again",
+        "You're in trouble",
+        "I don't know the answer",
+        "Boss wants the credit"
+      ]
+    },
+    "c004": {
+      "q": "Most passive-aggressive email line?",
+      "o": [
+        "Per my last email",
+        "Just looping back",
+        "As discussed earlier",
+        "Gentle reminder"
+      ]
+    },
+    "c005": {
+      "q": "Who gets the credit when your idea works?",
+      "o": [
+        "Your manager",
+        "Manager's manager",
+        "The loudest person",
+        "Whoever made the PPT"
+      ]
+    },
+    "c006": {
+      "q": "Most dreaded message on Teams?",
+      "o": [
+        "Hey, got a minute?",
+        "Can we talk?",
+        "Urgent!!",
+        "A lone 👍 from the boss"
+      ]
+    },
+    "c007": {
+      "q": "Classic appraisal-time line?",
+      "o": [
+        "Budget is tight this year",
+        "You're on the right track",
+        "Next cycle for sure",
+        "Market is slow"
+      ]
+    },
+    "c008": {
+      "q": "What are 'flexible working hours' in practice?",
+      "o": [
+        "Flexible start, late finish",
+        "Available 24x7",
+        "Login at 9, logout never",
+        "Exists only in the JD"
+      ]
+    },
+    "c009": {
+      "q": "Best spot for office gossip?",
+      "o": [
+        "Chai point",
+        "Smoking zone",
+        "Cafeteria queue",
+        "Washroom mirror"
+      ]
+    },
+    "c010": {
+      "q": "Most common lie in a standup?",
+      "o": [
+        "Almost done",
+        "No blockers",
+        "Will close by EOD",
+        "Working on it"
+      ]
+    },
+    "c011": {
+      "q": "What does 'We're like a family here' mean?",
+      "o": [
+        "Unpaid overtime",
+        "Guilt trips",
+        "Drama guaranteed",
+        "Toxic chacha energy"
+      ]
+    },
+    "c012": {
+      "q": "Real reason for a sudden town hall?",
+      "o": [
+        "Reorg",
+        "Layoffs coming",
+        "New CEO's vision",
+        "Free lunch"
+      ]
+    },
+    "c013": {
+      "q": "Most annoying person on a video call?",
+      "o": [
+        "Forgets to unmute",
+        "'Can you see my screen?'",
+        "Reads out the agenda",
+        "Asks a question at 5:59"
+      ]
+    },
+    "c014": {
+      "q": "Best gaslighting line from a manager?",
+      "o": [
+        "I never said that",
+        "You misunderstood",
+        "This was always the plan",
+        "We discussed this already"
+      ]
+    },
+    "c015": {
+      "q": "What happens on the last Friday before Diwali?",
+      "o": [
+        "Sweets, zero work",
+        "Surprise deadline",
+        "Secret Santa chaos",
+        "Half the team on 'leave'"
+      ]
+    },
+    "c016": {
+      "q": "Most valued currency in an Indian office?",
+      "o": [
+        "Leave balance",
+        "Food coupons",
+        "WFH days",
+        "The boss's good books"
+      ]
+    },
+    "c017": {
+      "q": "When do people really send their resignation?",
+      "o": [
+        "Email at 11:59 pm",
+        "Right after the bonus",
+        "First thing Monday",
+        "After a long holiday"
+      ]
+    },
+    "c018": {
+      "q": "Most suspicious sick-leave day?",
+      "o": [
+        "Day after Diwali",
+        "Monday after a long weekend",
+        "India vs Pakistan match day",
+        "Friday before a wedding"
+      ]
+    },
+    "c019": {
+      "q": "Best way to look busy at work?",
+      "o": [
+        "Excel open full-screen",
+        "Walking around with a laptop",
+        "Headphones on",
+        "Frowning at the screen"
+      ]
+    },
+    "c020": {
+      "q": "Which HR initiative gets the most eye-rolls?",
+      "o": [
+        "Mandatory fun Friday",
+        "Wellness webinar",
+        "Ethnic day photo",
+        "Rate-your-manager survey"
+      ]
+    },
+    "c021": {
+      "q": "Notice period everyone actually wants?",
+      "o": [
+        "Zero days",
+        "15 days",
+        "30 days",
+        "New company buys it out"
+      ]
+    },
+    "c022": {
+      "q": "Most common reason for working late?",
+      "o": [
+        "Boss is still online",
+        "US client call",
+        "A real deadline",
+        "Avoiding traffic"
+      ]
+    },
+    "c023": {
+      "q": "Biggest office status symbol?",
+      "o": [
+        "Window seat",
+        "Corner cubicle",
+        "Reserved parking",
+        "Being cc'd by the CEO"
+      ]
+    },
+    "c024": {
+      "q": "What does 'stretch goal' really mean?",
+      "o": [
+        "Impossible target",
+        "Your new baseline",
+        "Unpaid extra work",
+        "Your manager's bonus"
+      ]
+    },
+    "c025": {
+      "q": "Best way to dodge extra work?",
+      "o": [
+        "'Let me check my bandwidth'",
+        "'Can you email me that?'",
+        "Go on leave",
+        "Volunteer someone else"
+      ]
+    },
+    "c026": {
+      "q": "What does 'ping me' usually lead to?",
+      "o": [
+        "A ping that's ignored",
+        "A call within 5 seconds",
+        "A meeting invite",
+        "Another 'ping me'"
+      ]
+    },
+    "c027": {
+      "q": "Most feared calendar invite title?",
+      "o": [
+        "Quick sync",
+        "Catch-up",
+        "1:1 (HR also invited)",
+        "Discussion"
+      ]
+    },
+    "c028": {
+      "q": "Corporate jargon that should be banned?",
+      "o": [
+        "Circle back",
+        "Synergy",
+        "Low-hanging fruit",
+        "Move the needle"
+      ]
+    },
+    "c029": {
+      "q": "Who always hits reply-all?",
+      "o": [
+        "The new joinee",
+        "The admin team",
+        "A senior VP",
+        "That one uncle in finance"
+      ]
+    },
+    "c030": {
+      "q": "Best office perk ever?",
+      "o": [
+        "Free cab drop",
+        "Unlimited chai",
+        "Birthday leave",
+        "Insurance for parents"
+      ]
+    },
+    "c031": {
+      "q": "Most common WFH crime?",
+      "o": [
+        "Camera off, 'bandwidth issue'",
+        "Meetings from bed",
+        "Cooker whistle on unmute",
+        "Mouse jiggler"
+      ]
+    },
+    "c032": {
+      "q": "When does real work start in an Indian office?",
+      "o": [
+        "After the 11 am chai",
+        "After lunch",
+        "After 6 pm",
+        "After the boss leaves"
+      ]
+    },
+    "c033": {
+      "q": "Best excuse for missing a deadline?",
+      "o": [
+        "Dependency on another team",
+        "Requirements changed",
+        "Laptop was updating",
+        "Power cut"
+      ]
+    },
+    "c034": {
+      "q": "What do you really do in a pointless meeting?",
+      "o": [
+        "Online shopping",
+        "Reply on WhatsApp",
+        "Nod on mute",
+        "Plan the weekend"
+      ]
+    },
+    "c035": {
+      "q": "Office-politics move you see the most?",
+      "o": [
+        "Cc'ing the boss",
+        "Taking credit in meetings",
+        "Lunch with the right people",
+        "Hoarding information"
+      ]
+    },
+    "c036": {
+      "q": "What makes a manager actually cool?",
+      "o": [
+        "Approves leave instantly",
+        "No calls after 7",
+        "Orders pizza",
+        "Shields you from drama"
+      ]
+    },
+    "c037": {
+      "q": "Honest answer to 'How was your weekend?'",
+      "o": [
+        "Too short",
+        "Slept all day",
+        "Some wedding function",
+        "Did nothing, loved it"
+      ]
+    },
+    "c038": {
+      "q": "Biggest red flag in a job description?",
+      "o": [
+        "'Fast-paced environment'",
+        "'Wear many hats'",
+        "No salary mentioned",
+        "'Work hard, party harder'"
+      ]
+    },
+    "c039": {
+      "q": "Most awkward office event?",
+      "o": [
+        "Team dance practice",
+        "Annual day skit",
+        "Secret Santa reveal",
+        "Offsite ice-breakers"
+      ]
+    },
+    "c040": {
+      "q": "Where do layoff rumours usually start?",
+      "o": [
+        "Chai point",
+        "LinkedIn",
+        "Anonymous apps",
+        "The admin team"
+      ]
+    },
+    "c041": {
+      "q": "Most dreaded phrase from HR?",
+      "o": [
+        "Restructuring",
+        "Let's have a quick chat",
+        "Policy update",
+        "Performance improvement plan"
+      ]
+    },
+    "c042": {
+      "q": "Best way to ask for a raise?",
+      "o": [
+        "Show a competing offer",
+        "Bring the data",
+        "Drop hints for months",
+        "Threaten to quit"
+      ]
+    },
+    "c043": {
+      "q": "Which commute disaster gets the most sympathy?",
+      "o": [
+        "Silk Board traffic",
+        "Mumbai local delay",
+        "Delhi Metro breakdown",
+        "Cab cancelled thrice"
+      ]
+    },
+    "c044": {
+      "q": "What does 'Let's brainstorm' really mean?",
+      "o": [
+        "Boss has no plan",
+        "Your idea, his name",
+        "An hour-long monologue",
+        "Sticky notes everywhere"
+      ]
+    },
+    "c045": {
+      "q": "Who really runs the office?",
+      "o": [
+        "The CEO",
+        "The admin",
+        "The IT support guy",
+        "The boss's assistant"
+      ]
+    },
+    "c046": {
+      "q": "Favourite Friday-evening move?",
+      "o": [
+        "Log off at 5:59",
+        "Team drinks",
+        "Leave early 'for a call'",
+        "Ignore all emails"
+      ]
+    },
+    "c047": {
+      "q": "Most cringe LinkedIn post?",
+      "o": [
+        "'Humbled and excited'",
+        "A layoff turned into a sales pitch",
+        "Life lessons from a cab driver",
+        "'Agree?'"
+      ]
+    },
+    "c048": {
+      "q": "Ideal number of meetings in a day?",
+      "o": [
+        "Zero",
+        "One",
+        "Two, max",
+        "Anything that ends by lunch"
+      ]
+    },
+    "c049": {
+      "q": "What really gets you noticed in appraisals?",
+      "o": [
+        "Work from the last month",
+        "Sucking up",
+        "Talking a lot in meetings",
+        "Actual results"
+      ]
+    },
+    "c050": {
+      "q": "Most common subject line in your inbox?",
+      "o": [
+        "Reminder",
+        "FW: FW: FW:",
+        "Urgent",
+        "Action required"
+      ]
+    }
+  },
+  "couple": {
+    "r001": {
+      "q": "Most common couple fight topic?",
+      "o": [
+        "Where to eat",
+        "Phone usage",
+        "Late replies",
+        "In-laws"
+      ]
+    },
+    "r002": {
+      "q": "What does 'I'm fine' really mean?",
+      "o": [
+        "Not fine at all",
+        "Figure it out yourself",
+        "Feed me",
+        "A fight is coming"
+      ]
+    },
+    "r003": {
+      "q": "Best way to say sorry?",
+      "o": [
+        "Order their favourite food",
+        "A long hug",
+        "Flowers",
+        "Pretend nothing happened"
+      ]
+    },
+    "r004": {
+      "q": "Who takes longer to get ready?",
+      "o": [
+        "Her, obviously",
+        "Him, surprisingly",
+        "Both are always late",
+        "Depends on the function"
+      ]
+    },
+    "r005": {
+      "q": "Biggest relationship red flag?",
+      "o": [
+        "Doesn't share fries",
+        "Mumma's boy",
+        "Checks your phone",
+        "Hates dogs"
+      ]
+    },
+    "r006": {
+      "q": "Most romantic Indian date?",
+      "o": [
+        "Marine Drive at night",
+        "Golgappa date",
+        "Long drive with old songs",
+        "Rooftop café"
+      ]
+    },
+    "r007": {
+      "q": "What do couples fight about on road trips?",
+      "o": [
+        "The playlist",
+        "Directions",
+        "Bathroom breaks",
+        "AC temperature"
+      ]
+    },
+    "r008": {
+      "q": "Most common reply to 'What do you want to eat?'",
+      "o": [
+        "Anything",
+        "You decide",
+        "Not that",
+        "Something light"
+      ]
+    },
+    "r009": {
+      "q": "Most dramatic phase of a relationship?",
+      "o": [
+        "Honeymoon phase",
+        "Matching outfits phase",
+        "Netflix-and-fight phase",
+        "Wedding planning phase"
+      ]
+    },
+    "r010": {
+      "q": "How do couples spend weekends after marriage?",
+      "o": [
+        "Sleeping",
+        "Grocery shopping",
+        "Visiting relatives",
+        "Watching series"
+      ]
+    },
+    "r011": {
+      "q": "Most dangerous question from a partner?",
+      "o": [
+        "Do I look fat?",
+        "Who is she?",
+        "Do you know what day it is?",
+        "What are you thinking?"
+      ]
+    },
+    "r012": {
+      "q": "Who controls the TV remote?",
+      "o": [
+        "Her",
+        "Him",
+        "The mother-in-law",
+        "Whoever wakes up first"
+      ]
+    },
+    "r013": {
+      "q": "Ideal anniversary gift?",
+      "o": [
+        "Trip to Goa",
+        "Jewellery",
+        "Handwritten letter",
+        "New gadget"
+      ]
+    },
+    "r014": {
+      "q": "How do Indian parents find out you're dating?",
+      "o": [
+        "Instagram",
+        "Neighbour aunty",
+        "Caught at a mall",
+        "Cousin spills it"
+      ]
+    },
+    "r015": {
+      "q": "Most common nickname for a partner?",
+      "o": [
+        "Baby",
+        "Jaan",
+        "Shona",
+        "Pagal"
+      ]
+    },
+    "r016": {
+      "q": "Worst thing to forget?",
+      "o": [
+        "Anniversary",
+        "Partner's birthday",
+        "Mother-in-law's birthday",
+        "Picking them up"
+      ]
+    },
+    "r017": {
+      "q": "Best place for a first date?",
+      "o": [
+        "CCD",
+        "Movie theatre",
+        "Street food lane",
+        "Mall food court"
+      ]
+    },
+    "r018": {
+      "q": "Most relatable couple habit?",
+      "o": [
+        "Stealing hoodies",
+        "Sharing passwords",
+        "Fighting over the blanket",
+        "Ordering two desserts"
+      ]
+    },
+    "r019": {
+      "q": "What makes a perfect partner?",
+      "o": [
+        "Shares food",
+        "Good listener",
+        "Makes you laugh",
+        "Handles your parents"
+      ]
+    },
+    "r020": {
+      "q": "Who apologises first after a fight?",
+      "o": [
+        "Always him",
+        "Always her",
+        "Whoever gets hungry first",
+        "Nobody, it just fades"
+      ]
+    },
+    "r021": {
+      "q": "Most annoying thing a partner does?",
+      "o": [
+        "Replies 'k'",
+        "Wet towel on the bed",
+        "Snoring",
+        "Leaves you on seen"
+      ]
+    },
+    "r022": {
+      "q": "What do couples really do on Valentine's Day?",
+      "o": [
+        "Overpriced dinner",
+        "Hide from moral police",
+        "Ignore it",
+        "Post on Instagram"
+      ]
+    },
+    "r023": {
+      "q": "Most valuable thing you share after marriage?",
+      "o": [
+        "Netflix password",
+        "Car loan",
+        "Phone charger",
+        "EMIs"
+      ]
+    },
+    "r024": {
+      "q": "Hardest part of a long-distance relationship?",
+      "o": [
+        "Time zones",
+        "Video call lag",
+        "Jealousy",
+        "Missing festivals together"
+      ]
+    },
+    "r025": {
+      "q": "Who is the real planner in the relationship?",
+      "o": [
+        "Her",
+        "Him",
+        "Google Calendar",
+        "Nobody"
+      ]
+    },
+    "r026": {
+      "q": "How do couples split the bill?",
+      "o": [
+        "He pays",
+        "She pays",
+        "50-50 on GPay",
+        "Whoever lost the bet"
+      ]
+    },
+    "r027": {
+      "q": "Most common couple Instagram caption?",
+      "o": [
+        "My forever",
+        "Partner in crime",
+        "Mine ❤️",
+        "Us"
+      ]
+    },
+    "r028": {
+      "q": "What ruins a romantic moment?",
+      "o": [
+        "Mom calling",
+        "Mosquitoes",
+        "Low battery",
+        "Power cut"
+      ]
+    },
+    "r029": {
+      "q": "Best couple activity at home?",
+      "o": [
+        "Cooking together",
+        "Binge-watching",
+        "Ludo King",
+        "Fighting over chores"
+      ]
+    },
+    "r030": {
+      "q": "What do relatives ask the most after a wedding?",
+      "o": [
+        "Good news when?",
+        "When are you visiting?",
+        "Why so thin?",
+        "How much salary?"
+      ]
+    },
+    "r031": {
+      "q": "Most common lie to a partner?",
+      "o": [
+        "On my way",
+        "I'm not angry",
+        "I've already eaten",
+        "Just 5 minutes"
+      ]
+    },
+    "r032": {
+      "q": "Who wins every argument?",
+      "o": [
+        "Her",
+        "Him",
+        "Whoever cries first",
+        "Mom"
+      ]
+    },
+    "r033": {
+      "q": "Most dreaded wedding ritual for the groom?",
+      "o": [
+        "Joota chupai",
+        "The ghodi ride",
+        "Sitting through the pheras",
+        "Dancing at the sangeet"
+      ]
+    },
+    "r034": {
+      "q": "What do couples fight about before a wedding function?",
+      "o": [
+        "Outfit colours",
+        "Running late",
+        "Which side's relatives",
+        "Gift amount"
+      ]
+    },
+    "r035": {
+      "q": "Best excuse to skip your partner's family function?",
+      "o": [
+        "Work deadline",
+        "Fever",
+        "Office trip",
+        "No excuse ever works"
+      ]
+    },
+    "r036": {
+      "q": "Most romantic Bollywood song?",
+      "o": [
+        "Tum Hi Ho",
+        "Tujhe Dekha To",
+        "Kal Ho Naa Ho",
+        "Raabta"
+      ]
+    },
+    "r037": {
+      "q": "Ideal honeymoon destination?",
+      "o": [
+        "Manali",
+        "Maldives",
+        "Goa",
+        "Bali"
+      ]
+    },
+    "r038": {
+      "q": "How do couples get ready for a party?",
+      "o": [
+        "Fight about outfits",
+        "One waits in the car",
+        "Both are late",
+        "Match colours"
+      ]
+    },
+    "r039": {
+      "q": "What do couples keep saying 'next weekend, pakka' about?",
+      "o": [
+        "Joining the gym",
+        "Cleaning the house",
+        "Planning a trip",
+        "Meeting friends"
+      ]
+    },
+    "r040": {
+      "q": "Most annoying question for single friends?",
+      "o": [
+        "When are you getting married?",
+        "Anyone special?",
+        "Made a matrimony profile?",
+        "Age is passing, beta"
+      ]
+    },
+    "r041": {
+      "q": "Most common reason to stalk an ex?",
+      "o": [
+        "Boredom",
+        "Curiosity",
+        "Glow-up check",
+        "A friend showed you"
+      ]
+    },
+    "r042": {
+      "q": "What does 'We need to talk' feel like?",
+      "o": [
+        "Heart attack",
+        "Board result day",
+        "Appraisal meeting",
+        "Breakup incoming"
+      ]
+    },
+    "r043": {
+      "q": "Best gift for a girlfriend under ₹500?",
+      "o": [
+        "Chocolates",
+        "Handwritten letter",
+        "Earrings",
+        "Momos date"
+      ]
+    },
+    "r044": {
+      "q": "Best gift for a boyfriend under ₹500?",
+      "o": [
+        "T-shirt",
+        "Perfume",
+        "His favourite snack",
+        "Cricket merch"
+      ]
+    },
+    "r045": {
+      "q": "Who is the 'mom' in the relationship?",
+      "o": [
+        "Her",
+        "Him",
+        "Both",
+        "Actual mom on speaker"
+      ]
+    },
+    "r046": {
+      "q": "Top reason couples stop going out?",
+      "o": [
+        "Zomato exists",
+        "Laziness",
+        "Traffic",
+        "EMI pressure"
+      ]
+    },
+    "r047": {
+      "q": "How do couples make up after a fight?",
+      "o": [
+        "Order biryani",
+        "Silent cuddles",
+        "Send each other memes",
+        "Act like it never happened"
+      ]
+    },
+    "r048": {
+      "q": "Most common couple goal on Instagram?",
+      "o": [
+        "Travel together",
+        "Matching outfits",
+        "Adopt a puppy",
+        "Gym couple"
+      ]
+    },
+    "r049": {
+      "q": "Most stressful part of an arranged-marriage meeting?",
+      "o": [
+        "Walking in with the chai tray",
+        "Parents' questions",
+        "Awkward silence",
+        "Salary talk"
+      ]
+    },
+    "r050": {
+      "q": "Ultimate sign of true love?",
+      "o": [
+        "Sharing the last bite",
+        "Sharing the Wi-Fi password",
+        "Tolerating the snoring",
+        "Liking their family"
+      ]
+    }
+  },
+  "popfood": {
+    "f001": {
+      "q": "Best 90s TV show?",
+      "o": [
+        "Shaktimaan",
+        "Malgudi Days",
+        "Hum Paanch",
+        "Shararat"
+      ]
+    },
+    "f002": {
+      "q": "Most iconic SRK movie?",
+      "o": [
+        "DDLJ",
+        "Kuch Kuch Hota Hai",
+        "Kal Ho Naa Ho",
+        "Chak De! India"
+      ]
+    },
+    "f003": {
+      "q": "Best Maggi variant?",
+      "o": [
+        "Plain classic",
+        "Cheese Maggi",
+        "Egg Maggi",
+        "Masala vegetable"
+      ]
+    },
+    "f004": {
+      "q": "Best Bollywood movie to watch before a road trip?",
+      "o": [
+        "Zindagi Na Milegi Dobara",
+        "Dil Chahta Hai",
+        "Yeh Jawaani Hai Deewani",
+        "3 Idiots"
+      ]
+    },
+    "f005": {
+      "q": "Best childhood snack?",
+      "o": [
+        "Kurkure",
+        "Uncle Chips",
+        "Poppins",
+        "Hajmola candy"
+      ]
+    },
+    "f006": {
+      "q": "Best Indian web series?",
+      "o": [
+        "Panchayat",
+        "Sacred Games",
+        "Mirzapur",
+        "TVF Pitchers"
+      ]
+    },
+    "f007": {
+      "q": "Best 90s cartoon on TV?",
+      "o": [
+        "DuckTales",
+        "TaleSpin",
+        "Swat Kats",
+        "Johnny Bravo"
+      ]
+    },
+    "f008": {
+      "q": "Most iconic cricketer for millennials?",
+      "o": [
+        "Sachin Tendulkar",
+        "MS Dhoni",
+        "Virat Kohli",
+        "Sourav Ganguly"
+      ]
+    },
+    "f009": {
+      "q": "Best cold drink of the 90s?",
+      "o": [
+        "Thums Up",
+        "Gold Spot",
+        "Rasna",
+        "Frooti"
+      ]
+    },
+    "f010": {
+      "q": "Best Indian reality show ever?",
+      "o": [
+        "Roadies",
+        "Indian Idol",
+        "Bigg Boss",
+        "KBC"
+      ]
+    },
+    "f011": {
+      "q": "Most quotable Bollywood comedy?",
+      "o": [
+        "Hera Pheri",
+        "Andaz Apna Apna",
+        "Golmaal",
+        "Welcome"
+      ]
+    },
+    "f012": {
+      "q": "Best Indian dessert?",
+      "o": [
+        "Gulab jamun",
+        "Rasmalai",
+        "Jalebi",
+        "Kulfi"
+      ]
+    },
+    "f013": {
+      "q": "Best late-night food order?",
+      "o": [
+        "Maggi",
+        "Biryani",
+        "Shawarma",
+        "Momos"
+      ]
+    },
+    "f014": {
+      "q": "Most iconic Doordarshan memory?",
+      "o": [
+        "Ramayan",
+        "Chitrahaar",
+        "Surabhi",
+        "Rangoli"
+      ]
+    },
+    "f015": {
+      "q": "Best karaoke song for millennials?",
+      "o": [
+        "Kajra Re",
+        "Tunak Tunak Tun",
+        "It's the Time to Disco",
+        "Sheila Ki Jawani"
+      ]
+    },
+    "f016": {
+      "q": "Best Bollywood villain?",
+      "o": [
+        "Gabbar",
+        "Mogambo",
+        "Kancha Cheena",
+        "Shakaal"
+      ]
+    },
+    "f017": {
+      "q": "Best regional cuisine?",
+      "o": [
+        "Punjabi",
+        "South Indian",
+        "Bengali",
+        "Gujarati"
+      ]
+    },
+    "f018": {
+      "q": "Most nostalgic ad jingle?",
+      "o": [
+        "Washing Powder Nirma",
+        "Hamara Bajaj",
+        "Ye Fevicol ka jod hai",
+        "Amul Doodh Peeta Hai India"
+      ]
+    },
+    "f019": {
+      "q": "Best street-food city?",
+      "o": [
+        "Delhi",
+        "Mumbai",
+        "Kolkata",
+        "Indore"
+      ]
+    },
+    "f020": {
+      "q": "Best Bollywood rom-com?",
+      "o": [
+        "Jab We Met",
+        "Hum Tum",
+        "Wake Up Sid",
+        "Band Baaja Baaraat"
+      ]
+    },
+    "f021": {
+      "q": "Best Bollywood sequel?",
+      "o": [
+        "Lage Raho Munna Bhai",
+        "Dhoom 2",
+        "Golmaal Returns",
+        "Phir Hera Pheri"
+      ]
+    },
+    "f022": {
+      "q": "Best Bollywood movie of the 2000s?",
+      "o": [
+        "Lagaan",
+        "Dil Chahta Hai",
+        "Rang De Basanti",
+        "Munna Bhai MBBS"
+      ]
+    },
+    "f023": {
+      "q": "Best ice cream brand of childhood?",
+      "o": [
+        "Kwality Walls",
+        "Vadilal",
+        "Amul",
+        "Mother Dairy"
+      ]
+    },
+    "f024": {
+      "q": "Most iconic Bollywood dance move?",
+      "o": [
+        "Lungi Dance",
+        "Dhoom hook step",
+        "Govinda's moves",
+        "SRK's open arms"
+      ]
+    },
+    "f025": {
+      "q": "Best Indian music composer?",
+      "o": [
+        "A. R. Rahman",
+        "Pritam",
+        "Shankar–Ehsaan–Loy",
+        "Vishal–Shekhar"
+      ]
+    },
+    "f026": {
+      "q": "Best biscuit for dunking in chai?",
+      "o": [
+        "Parle-G",
+        "Marie Gold",
+        "Good Day",
+        "Bourbon"
+      ]
+    },
+    "f027": {
+      "q": "Biggest 2000s fashion trend?",
+      "o": [
+        "Low-waist jeans",
+        "Spiky gelled hair",
+        "Kurti with jeans",
+        "Rebonded hair"
+      ]
+    },
+    "f028": {
+      "q": "Best Indian sitcom?",
+      "o": [
+        "Sarabhai vs Sarabhai",
+        "Office Office",
+        "Khichdi",
+        "Taarak Mehta"
+      ]
+    },
+    "f029": {
+      "q": "Best Indipop song of the 90s?",
+      "o": [
+        "Pari Hoon Main",
+        "Tanha Dil",
+        "Made in India",
+        "Saiyyan"
+      ]
+    },
+    "f030": {
+      "q": "Best festival food?",
+      "o": [
+        "Modak",
+        "Gujiya",
+        "Sevaiyan",
+        "Plum cake"
+      ]
+    },
+    "f031": {
+      "q": "Best Indian superhero film?",
+      "o": [
+        "Krrish",
+        "Ra.One",
+        "Minnal Murali",
+        "Mr. India"
+      ]
+    },
+    "f032": {
+      "q": "Most iconic 90s actress?",
+      "o": [
+        "Madhuri Dixit",
+        "Kajol",
+        "Juhi Chawla",
+        "Karisma Kapoor"
+      ]
+    },
+    "f033": {
+      "q": "Best fast food in college days?",
+      "o": [
+        "McDonald's",
+        "Domino's",
+        "KFC",
+        "The local tapri"
+      ]
+    },
+    "f034": {
+      "q": "Best achaar?",
+      "o": [
+        "Mango",
+        "Lemon",
+        "Mixed",
+        "Green chilli"
+      ]
+    },
+    "f035": {
+      "q": "Most iconic Bollywood dialogue?",
+      "o": [
+        "Mere paas maa hai",
+        "Kitne aadmi the?",
+        "Bade bade deshon mein…",
+        "Pushpa, I hate tears"
+      ]
+    },
+    "f036": {
+      "q": "Best Indian cricket moment?",
+      "o": [
+        "Dhoni's 2011 final six",
+        "2007 T20 World Cup win",
+        "Ganguly's NatWest shirt wave",
+        "Sachin vs Akhtar, 2003"
+      ]
+    },
+    "f037": {
+      "q": "Best Indian street sandwich?",
+      "o": [
+        "Bombay masala toast",
+        "Vada pav",
+        "Dabeli",
+        "Bun maska"
+      ]
+    },
+    "f038": {
+      "q": "Best way to eat a mango?",
+      "o": [
+        "Sliced",
+        "Squeeze and suck",
+        "Aamras",
+        "Mango shake"
+      ]
+    },
+    "f039": {
+      "q": "Best after-school TV show?",
+      "o": [
+        "Shaka Laka Boom Boom",
+        "Son Pari",
+        "Hatim",
+        "Shaktimaan reruns"
+      ]
+    },
+    "f040": {
+      "q": "Best Bollywood friendship movie?",
+      "o": [
+        "Dil Chahta Hai",
+        "Rang De Basanti",
+        "Chhichhore",
+        "Kai Po Che!"
+      ]
+    },
+    "f041": {
+      "q": "Best samosa partner?",
+      "o": [
+        "Green chutney",
+        "Imli chutney",
+        "Ketchup",
+        "Chole"
+      ]
+    },
+    "f042": {
+      "q": "Most addictive mobile game of the 2010s?",
+      "o": [
+        "Candy Crush",
+        "PUBG",
+        "Temple Run",
+        "Subway Surfers"
+      ]
+    },
+    "f043": {
+      "q": "Best item in a Diwali sweet box?",
+      "o": [
+        "Kaju katli",
+        "Soan papdi",
+        "Motichoor laddoo",
+        "Milk barfi"
+      ]
+    },
+    "f044": {
+      "q": "Best biryani city?",
+      "o": [
+        "Hyderabad",
+        "Lucknow",
+        "Kolkata",
+        "Kozhikode"
+      ]
+    },
+    "f045": {
+      "q": "Best KBC lifeline?",
+      "o": [
+        "Phone a Friend",
+        "Audience Poll",
+        "50:50",
+        "Ask the Expert"
+      ]
+    },
+    "f046": {
+      "q": "Best Indian YouTube channel of the 2010s?",
+      "o": [
+        "TVF",
+        "AIB",
+        "BB Ki Vines",
+        "CarryMinati"
+      ]
+    },
+    "f047": {
+      "q": "Best song for a baraat dance?",
+      "o": [
+        "London Thumakda",
+        "Gallan Goodiyan",
+        "Kar Gayi Chull",
+        "Morni Banke"
+      ]
+    },
+    "f048": {
+      "q": "Best Indian stand-up comedian?",
+      "o": [
+        "Zakir Khan",
+        "Kenny Sebastian",
+        "Biswa Kalyan Rath",
+        "Abhishek Upmanyu"
+      ]
+    },
+    "f049": {
+      "q": "Best order at a highway dhaba?",
+      "o": [
+        "Butter chicken",
+        "Dal makhani",
+        "Paratha with white butter",
+        "A tall glass of lassi"
+      ]
+    },
+    "f050": {
+      "q": "Most rewatched Bollywood movie on TV?",
+      "o": [
+        "Sooryavansham",
+        "Hum Saath-Saath Hain",
+        "Golmaal",
+        "Main Hoon Na"
+      ]
+    }
   }
 }

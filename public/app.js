@@ -19,6 +19,12 @@ const BLOCK_SUBSTR = ['fuck', 'shit', 'bitch', 'bastard', 'asshole', 'cunt', 'sl
 const BLOCK_WORDS = ['mc', 'bc', 'dick', 'fag', 'rape', 'sex', 'porn', 'cock', 'tits'];
 const NOBODY = 'NOBODY';
 const STORE_KEY = 'concur.session';
+// Question decks ("about" = options are the players; the rest have 4 fixed options) and their labels.
+const DECK_LABEL = {
+  about: "Who's most likely…", opinion: 'Opinion', corporate: 'Corporate life',
+  couple: 'Couples & relationships', popfood: 'Food & pop culture',
+};
+const DECKS = Object.keys(DECK_LABEL);
 
 // ---------- Firebase init (App Check first, before auth or database) ----------
 const IS_LOCAL = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
@@ -247,7 +253,7 @@ async function createGame() {
       const u = {
         [`rooms/${c}/meta`]: {
           hostUid: me, createdAt: serverTimestamp(), hasPin: usePin, status: 'lobby',
-          deck: 'mixed', totalRounds: 20, timer: 20,
+          deck: 'mixed', totalRounds: 20, timer: 30,
         },
         [`rooms/${c}/slots/0`]: me,
         [`rooms/${c}/players/${me}`]: { name: n.name, joinedAt: serverTimestamp() },
@@ -439,7 +445,7 @@ function setupPresence() {
 async function loadBank() {
   if (bank) return;
   try {
-    bank = (await get(ref(db, 'questionBank'))).val() || { about: {}, opinion: {} };
+    bank = (await get(ref(db, 'questionBank'))).val() || {};
     bankDelay = 2000;
     render();
   } catch (e) {
@@ -603,7 +609,7 @@ function renderQuestion() {
   screen('question');
   const st = S.state, q = S.question;
   $('q-round').textContent = `Round ${st.round} of ${S.meta.totalRounds}`;
-  $('q-kind').textContent = q ? (q.type === 'about' ? "Who's most likely…" : 'Opinion') : '';
+  $('q-kind').textContent = q ? (DECK_LABEL[q.type] || '') : '';
   $('q-text').textContent = questionText(q);
   const lockedPick = S.myPick && Number.isInteger(S.myPick.option) ? S.myPick.option : null;
   const lockedIn = lockedPick !== null || !!S.locked[me];
@@ -823,7 +829,10 @@ async function saveSetting(key, value) {
 
 function pickQuestion() {
   const deck = S.meta.deck;
-  const type = deck === 'mixed' ? (randomInt(2) ? 'about' : 'opinion') : deck;
+  // Mixed: a random deck each round, among the decks that have questions
+  const live = DECKS.filter((t) => bank && bank[t] && Object.keys(bank[t]).length);
+  if (!live.length) return { type: null, qid: null, needReset: false };
+  const type = deck === 'mixed' ? live[randomInt(live.length)] : deck;
   let ids = Object.keys((bank && bank[type]) || {});
   const fresh = ids.filter((id) => !S.used[id]);
   return { type, qid: (fresh.length ? fresh : ids)[randomInt((fresh.length ? fresh : ids).length)], needReset: !fresh.length };
@@ -833,10 +842,10 @@ async function startRound(round, extra = {}) {
   if (!bank) await loadBank();
   await serverClock();
   const { type, qid, needReset } = pickQuestion();
-  const item = qid && bank[type][qid];
+  const item = qid && bank[type] && bank[type][qid];
   if (!item) throw new Error('question bank unavailable');
   let options;
-  if (type === 'opinion') options = shuffle(item.o);
+  if (type !== 'about') options = shuffle(item.o);
   else {
     const uids = shuffle(slotUids()).slice(0, 4);
     options = uids.length === 4 ? uids : shuffle([...uids, NOBODY]).slice(0, 4);
