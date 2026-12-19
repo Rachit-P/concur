@@ -30,6 +30,12 @@ const nameOk = "newData.isString() && newData.val().length >= 1 && newData.val()
 const isNow = 'newData.isNumber() && newData.val() === now';
 const intIn = (lo, hi) => `newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= ${lo} && newData.val() <= ${hi}`;
 const NO = { '.validate': false };
+// status <-> phase: lobby<->lobby, playing<->question|results, ended<->final
+const STATUS_MATCHES_PHASE = (ph, st) => or(
+  `${ph} === 'lobby' && ${st} === 'lobby'`,
+  `(${ph} === 'question' || ${ph} === 'results') && ${st} === 'playing'`,
+  `${ph} === 'final' && ${st} === 'ended'`
+);
 const obj = (o) => ({ ...o, $other: NO });
 
 // ---------- rooms/$code/meta ----------
@@ -53,7 +59,14 @@ const metaHostUpdate = and(
   "newData.child('hostUid').val() === data.child('hostUid').val()",
   "newData.child('createdAt').val() === data.child('createdAt').val()",
   "newData.child('hasPin').val() === data.child('hasPin').val()",
-  "newData.child('lastRequestAt').val() === data.child('lastRequestAt').val()"
+  "newData.child('lastRequestAt').val() === data.child('lastRequestAt').val()",
+  // deck / rounds / timer can only change in the lobby
+  or(
+    "data.child('status').val() === 'lobby'",
+    and("newData.child('deck').val() === data.child('deck').val()",
+        "newData.child('totalRounds').val() === data.child('totalRounds').val()",
+        "newData.child('timer').val() === data.child('timer').val()")
+  )
 );
 const meta = obj({
   '.read': memberRead,
@@ -64,7 +77,11 @@ const meta = obj({
   hasPin: {
     '.validate': and('newData.isBoolean()', or('newData.val() === false', `${nRoot(2)}.child('roomSecrets/' + $code + '/pin').exists()`)),
   },
-  status: { '.validate': oneOf('newData.val()', ['lobby', 'playing', 'ended']) },
+  status: {
+    '.validate': and(oneOf('newData.val()', ['lobby', 'playing', 'ended']), STATUS_MATCHES_PHASE(`${up(2)}.child('state/phase').val()`, 'newData.val()')),
+    // a player with a pending request may see whether the game is running
+    '.read': and(signedIn, notExpired, `${R}.child('requests/' + auth.uid).exists()`),
+  },
   deck: { '.validate': oneOf('newData.val()', ['about', 'opinion', 'mixed']) },
   totalRounds: { '.validate': oneOf('newData.val()', [5, 10, 15]) },
   timer: { '.validate': oneOf('newData.val()', [0, 20, 30]) },
@@ -105,10 +122,17 @@ const slotRemove = and(
   `!${up(2)}.child('players/' + data.val()).exists()`
 );
 const slotCreate = and(creating(2), "$slot === '0'", 'newData.val() === auth.uid');
+const slotLeave = and(
+  signedIn, notExpired, lobby,
+  '$slot.matches(/^[1-3]$/)',
+  'data.val() === auth.uid',
+  '!newData.exists()',
+  `!${up(2)}.child('players/' + auth.uid).exists()`
+);
 const slots = {
   '.read': memberRead,
   $slot: {
-    '.write': or(slotCreate, slotAdmit, slotRemove),
+    '.write': or(slotCreate, slotAdmit, slotRemove, slotLeave),
     '.validate': "$slot.matches(/^[0-3]$/) && newData.isString()",
   },
 };
@@ -136,6 +160,14 @@ const players = {
         '$uid !== auth.uid',
         '!newData.exists()',
         `${up(2)}.child('banned/' + $uid).val() === true`,
+        `!(${inAnyNewSlot('$uid', 2)})`
+      ),
+      // the player leaves on their own in the lobby (not banned; may request again)
+      and(
+        signedIn, notExpired, lobby,
+        '$uid === auth.uid',
+        `${R}.child('meta/hostUid').val() !== auth.uid`,
+        '!newData.exists()',
         `!(${inAnyNewSlot('$uid', 2)})`
       )
     ),
@@ -192,10 +224,36 @@ const banned = {
 };
 
 // ---------- state ----------
+const oP = "data.child('phase').val()", nP = "newData.child('phase').val()";
+const oR = "data.child('round').val()", nR = "newData.child('round').val()";
+const oG = "data.child('game').val()", nG = "newData.child('game').val()";
+const sameRG = and(`${nR} === ${oR}`, `${nG} === ${oG}`);
+const seats = (s) => `${up(1)}.child('slots/${s}').exists()`;
+const threePlus = or(and(seats(1), seats(2)), and(seats(1), seats(3)), and(seats(2), seats(3)));
+const transition = or(
+  // creation
+  and('!data.exists()', `${nP} === 'lobby'`, `${nR} === 0`, `${nG} === 1`),
+  // no phase/round/game change (e.g. host re-writing the same state)
+  and(`${nP} === ${oP}`, sameRG),
+  // lobby -> question: round 1 of the same game, at least 3 players
+  and(`${oP} === 'lobby'`, `${nP} === 'question'`, `${nR} === 1`, `${nG} === ${oG}`, threePlus),
+  // question -> results: same round
+  and(`${oP} === 'question'`, `${nP} === 'results'`, sameRG),
+  // results -> question: only the NEXT round (never the same or an earlier one)
+  and(`${oP} === 'results'`, `${nP} === 'question'`, `${nR} === ${oR} + 1`, `${nG} === ${oG}`),
+  // results -> final: same round
+  and(`${oP} === 'results'`, `${nP} === 'final'`, sameRG),
+  // final -> lobby: a new game, round 0
+  and(`${oP} === 'final'`, `${nP} === 'lobby'`, `${nR} === 0`, `${nG} === ${oG} + 1`)
+);
 const state = obj({
   '.read': memberRead,
   '.write': or(and(creating(1)), hostAlive),
-  '.validate': "newData.hasChildren(['phase', 'round', 'game'])",
+  '.validate': and(
+    "newData.hasChildren(['phase', 'round', 'game'])",
+    transition,
+    STATUS_MATCHES_PHASE(nP, `${up(1)}.child('meta/status').val()`)
+  ),
   phase: { '.validate': oneOf('newData.val()', ['lobby', 'question', 'results', 'final']) },
   round: { '.validate': and(intIn(0, 15), `newData.val() <= ${up(2)}.child('meta/totalRounds').val()`) },
   deadline: { '.validate': 'newData.isNumber()' },

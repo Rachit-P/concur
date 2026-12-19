@@ -414,6 +414,7 @@ const qPayload = (q, round = 1, extra = {}) => ({
 test('happy path: host writes opinion and about questions from the bank', async () => {
   await seedRoom('ABCDE', { members: ['host', 'p1', 'p2'], status: 'playing' });
   await assertSucceeds(upd('host', qPayload({ qid: 'o001', type: 'opinion', options: [OPTS[2], OPTS[0], OPTS[3], OPTS[1]] }, 1, { 'rooms/ABCDE/used/o001': true })));
+  await assertSucceeds(db('host').ref('rooms/ABCDE/state/phase').set('results'));
   await assertSucceeds(upd('host', qPayload({ qid: 'a001', type: 'about', options: ['p2', 'NOBODY', 'host', 'p1'] }, 2)));
 });
 
@@ -521,13 +522,13 @@ test("other players' picks are hidden during question, even from the host; visib
 // =====================================================================
 test('state: host-only, validated', async () => {
   await seedRoom('ABCDE', { members: ['host', 'p1', 'p2'], status: 'playing', phase: 'results', round: 1 });
-  await assertSucceeds(db('host').ref('rooms/ABCDE/state/phase').set('final'));
   await assertFails(db('host').ref('rooms/ABCDE/state/phase').set('hacked'));
   await assertFails(db('host').ref('rooms/ABCDE/state/round').set(11));
   await assertFails(db('host').ref('rooms/ABCDE/state/round').set(1.5));
   await assertFails(db('host').ref('rooms/ABCDE/state/evil').set(1));
   await assertFails(db('p1').ref('rooms/ABCDE/state/phase').set('lobby'));
-  await assertSucceeds(db('host').ref('rooms/ABCDE/state').set({ phase: 'lobby', round: 0, game: 2 }));
+  await assertSucceeds(upd('host', { 'rooms/ABCDE/state/phase': 'final', 'rooms/ABCDE/meta/status': 'ended' }));
+  await assertSucceeds(upd('host', { 'rooms/ABCDE/state': { phase: 'lobby', round: 0, game: 2 }, 'rooms/ABCDE/meta/status': 'lobby' }));
   await assertFails(db('host').ref('rooms/ABCDE/used/zzz').set(true));
   await assertFails(db('p1').ref('rooms/ABCDE/used/o001').set(true));
   await assertSucceeds(db('host').ref('rooms/ABCDE/used/o001').set(true));
@@ -575,4 +576,122 @@ test('fresh rooms cannot be deleted by others, nor by the host without clearing 
   await assertFails(upd('randomUser', { 'roomIndex/ABCDE': null }));
   await assertFails(upd('randomUser', { 'roomSecrets/ABCDE': null }));
   await assertFails(db('randomUser').ref('roomIndex/ABCDE').set(Date.now()));
+});
+
+// =====================================================================
+// State machine: legal transitions only (host controls WHEN, never WHAT)
+// =====================================================================
+const st = (phase, round, game = 1, extra = {}) => ({ phase, round, game, ...extra });
+const seedResults = async () => {
+  await seedRoom('ABCDE', { status: 'playing', phase: 'results', round: 1, timer: 0 });
+  await admin(async (d) => {
+    await d.ref('rooms/ABCDE/rounds/1_1/question').set({ qid: 'o001', type: 'opinion', options: OPTS, at: Date.now() });
+    for (const u of ['p1', 'p2', 'p3']) {
+      await d.ref(`rooms/ABCDE/rounds/1_1/picks/${u}`).set({ option: u === 'p3' ? 0 : 2, at: Date.now() });
+      await d.ref(`rooms/ABCDE/rounds/1_1/locked/${u}`).set(true);
+    }
+  });
+};
+
+test('ATTACK: host cannot rewind results -> question to pick after seeing everyone', async () => {
+  await seedResults();
+  await assertSucceeds(read('host', 'rooms/ABCDE/rounds/1_1/picks')); // host can see picks in results
+  await assertFails(db('host').ref('rooms/ABCDE/state/phase').set('question'));
+  await assertFails(db('host').ref('rooms/ABCDE/state').set(st('question', 1)));
+  await assertFails(upd('host', { 'rooms/ABCDE/state': st('lobby', 0, 1), 'rooms/ABCDE/meta/status': 'lobby' }));
+  await assertFails(upd('host', pickPayload('host', 2)));
+  assert.equal(await readVal('rooms/ABCDE/rounds/1_1/picks/host'), null);
+});
+
+test('ATTACK: host cannot replay earlier rounds or games', async () => {
+  await seedRoom('ABCDE', { status: 'playing', phase: 'results', round: 3, game: 2, timer: 0 });
+  await assertFails(db('host').ref('rooms/ABCDE/state').set(st('question', 2, 2)));  // earlier round
+  await assertFails(db('host').ref('rooms/ABCDE/state').set(st('question', 3, 2)));  // same round
+  await assertFails(db('host').ref('rooms/ABCDE/state').set(st('question', 5, 2)));  // skip ahead
+  await assertFails(db('host').ref('rooms/ABCDE/state').set(st('question', 4, 1)));  // older game
+  await assertFails(db('host').ref('rooms/ABCDE/state').set(st('results', 3, 1)));   // change game
+  await assertFails(upd('host', { 'rooms/ABCDE/state': st('final', 3, 1), 'rooms/ABCDE/meta/status': 'ended' }));
+  await assertSucceeds(db('host').ref('rooms/ABCDE/state').set(st('question', 4, 2)));
+});
+
+test('legal path: lobby -> question -> results -> question(+1) -> results -> final -> lobby(game+1)', async () => {
+  await seedRoom('ABCDE', { status: 'lobby', phase: 'lobby', timer: 0 });
+  const Q = (r) => ({ [`rooms/ABCDE/rounds/1_${r}/question`]: { qid: 'o001', type: 'opinion', options: OPTS, at: TS } });
+  await assertSucceeds(upd('host', { 'rooms/ABCDE/meta/status': 'playing', 'rooms/ABCDE/state': st('question', 1), ...Q(1) }));
+  await assertSucceeds(db('host').ref('rooms/ABCDE/state/phase').set('results'));
+  await assertSucceeds(upd('host', { 'rooms/ABCDE/state': st('question', 2), ...Q(2) }));
+  await assertSucceeds(db('host').ref('rooms/ABCDE/state/phase').set('results'));
+  await assertFails(db('host').ref('rooms/ABCDE/state/phase').set('final')); // status must become 'ended' too
+  await assertSucceeds(upd('host', { 'rooms/ABCDE/state/phase': 'final', 'rooms/ABCDE/meta/status': 'ended' }));
+  await assertFails(upd('host', { 'rooms/ABCDE/state': st('lobby', 0, 1), 'rooms/ABCDE/meta/status': 'lobby' })); // must be game+1
+  await assertFails(upd('host', { 'rooms/ABCDE/state': st('lobby', 0, 3), 'rooms/ABCDE/meta/status': 'lobby' }));
+  await assertSucceeds(upd('host', { 'rooms/ABCDE/state': st('lobby', 0, 2), 'rooms/ABCDE/meta/status': 'lobby' }));
+});
+
+test('illegal jumps: lobby -> results/final, question -> final, question -> question, starting at round 2', async () => {
+  await seedRoom('ABCDE', { status: 'lobby', phase: 'lobby', timer: 0 });
+  await assertFails(upd('host', { 'rooms/ABCDE/meta/status': 'playing', 'rooms/ABCDE/state': st('results', 1) }));
+  await assertFails(upd('host', { 'rooms/ABCDE/meta/status': 'ended', 'rooms/ABCDE/state': st('final', 0) }));
+  await assertFails(upd('host', { 'rooms/ABCDE/meta/status': 'playing', 'rooms/ABCDE/state': st('question', 2),
+    'rooms/ABCDE/rounds/1_2/question': { qid: 'o001', type: 'opinion', options: OPTS, at: TS } }));
+  await seedQuestion('FGHJK', { timer: 0 });
+  await assertFails(upd('host', { 'rooms/FGHJK/state/phase': 'final', 'rooms/FGHJK/meta/status': 'ended' }));
+  await assertFails(upd('host', { 'rooms/FGHJK/state': st('question', 2),
+    'rooms/FGHJK/rounds/1_2/question': { qid: 'o002', type: 'opinion', options: BANK.opinion.o002.o, at: TS } }));
+});
+
+test('a game needs at least 3 players to start', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1'], timer: 0 });
+  const start = { 'rooms/ABCDE/meta/status': 'playing', 'rooms/ABCDE/state': st('question', 1),
+    'rooms/ABCDE/rounds/1_1/question': { qid: 'o001', type: 'opinion', options: OPTS, at: TS } };
+  await assertFails(upd('host', start));
+  await admin((d) => d.ref('rooms/ABCDE/slots/3').set('p3'));
+  await admin((d) => d.ref('rooms/ABCDE/players/p3').set({ name: 'P3', joinedAt: Date.now() }));
+  await assertSucceeds(upd('host', start));
+});
+
+test('status and phase always agree: no reopening joins mid-game, no settings changes mid-game', async () => {
+  await seedQuestion('ABCDE', { timer: 0 });
+  await assertFails(db('host').ref('rooms/ABCDE/meta/status').set('lobby'));
+  await assertFails(db('host').ref('rooms/ABCDE/meta/status').set('ended'));
+  await assertFails(db('host').ref('rooms/ABCDE/meta/timer').set(20));
+  await assertFails(db('host').ref('rooms/ABCDE/meta/totalRounds').set(5));
+  await assertFails(db('host').ref('rooms/ABCDE/meta/deck').set('about'));
+  await assertFails(upd('j1', joinPayload('j1', 'ABCDE', { pin: '1234' })));
+  await seedRoom('FGHJK', { members: ['host'] });
+  await assertSucceeds(db('host').ref('rooms/FGHJK/meta/totalRounds').set(15));
+  await assertFails(db('host').ref('rooms/FGHJK/meta/status').set('playing'));
+});
+
+// =====================================================================
+// Leaving and pending players
+// =====================================================================
+const leavePayload = (uid, slot, code = 'ABCDE') => ({
+  [`rooms/${code}/slots/${slot}`]: null, [`rooms/${code}/players/${uid}`]: null, [`rooms/${code}/presence/${uid}`]: null,
+});
+
+test('a player can give up their own seat in the lobby and request again later (not banned)', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1', 'p2'] });
+  await assertFails(upd('p1', leavePayload('p2', 2)));                     // not someone else's seat
+  await assertFails(upd('p1', { 'rooms/ABCDE/slots/1': null }));           // seat and player entry together
+  await assertFails(upd('host', leavePayload('host', 0)));                 // host closes instead
+  await assertSucceeds(upd('p1', leavePayload('p1', 1)));
+  assert.equal(await readVal('rooms/ABCDE/slots/1'), null);
+  assert.equal(await readVal('rooms/ABCDE/banned/p1'), null);
+  await assertFails(read('p1', 'rooms/ABCDE/state'));
+  await admin((d) => d.ref('rooms/ABCDE/meta/lastRequestAt').set(Date.now() - 4000));
+  await assertSucceeds(upd('p1', joinPayload('p1', 'ABCDE')));
+});
+
+test('seats cannot be given up during a game', async () => {
+  await seedQuestion('ABCDE', { timer: 0 });
+  await assertFails(upd('p1', leavePayload('p1', 1)));
+});
+
+test('a pending player can read only the room status (to learn a game is running)', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1', 'p2'], status: 'playing', phase: 'question', round: 1, requests: { j1: { name: 'J1', at: 1 } } });
+  await assertSucceeds(read('j1', 'rooms/ABCDE/meta/status'));
+  await assertFails(read('j1', 'rooms/ABCDE/meta'));
+  await assertFails(read('j1', 'rooms/ABCDE/meta/hostUid'));
+  await assertFails(read('stranger', 'rooms/ABCDE/meta/status'));
 });

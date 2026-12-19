@@ -136,12 +136,22 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
   }));
   await troll.context.close();
 
+  // --- a late player asks to join but the room is full; they stay pending through the game
+  const late = await newPlayer(browser, 'Late', csp);
+  await late.page.fill('#name', 'Late');
+  await late.page.fill('#join-code', code);
+  await late.page.fill('#join-pin', pin);
+  await late.page.click('#btn-join');
+  await expect(late.page.locator('#screen-wait')).toBeVisible({ timeout: 30000 });
+  await expect(req('Late').getByRole('button', { name: /Admit/ })).toBeDisabled();
+
   // --- settings: 5 rounds, timer off; start
   await host.page.selectOption('#set-rounds', '5');
   await host.page.selectOption('#set-timer', '0');
   await expect(asha.page.locator('#set-rounds')).toHaveValue('5');
   await expect(asha.page.locator('#set-rounds')).toBeDisabled();
   await host.page.click('#btn-start');
+  await expect(late.page.locator('#wait-status')).toHaveText('A game is in progress. The host can let you in when it finishes.');
 
   const uids = [];
   for (const p of players) uids.push(await uidOf(p.page));
@@ -217,14 +227,28 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
   }
   await expect(host.page.locator('#podium .step-1 .pname')).toHaveText('Host');
 
+  // --- play again: everyone back in the lobby for game 2 (scores reset)
+  await host.page.click('#btn-again');
+  for (const p of players) await expect(p.page.locator('#screen-lobby')).toBeVisible();
+  await expect(late.page.locator('#wait-status')).toHaveText('');
+  // Chitra leaves in the lobby -> her seat is freed (not banned)
+  await chitra.page.click('#btn-leave');
+  await expect(chitra.page.locator('#screen-home')).toBeVisible();
+  await expect(host.page.locator('#player-count')).toHaveText('(3/4)');
+  expect(await adminGet(`rooms/${code}/banned/${uids[3]}`)).toBeNull();
+  // the late player, still pending from before, is admitted into the free seat
+  await req('Late').getByRole('button', { name: /Admit/ }).click();
+  await expect(late.page.locator('#screen-lobby')).toBeVisible();
+  await expect(host.page.locator('#player-count')).toHaveText('(4/4)');
+
   // --- host closes the room: everyone is told, and the room + host lock are gone
   host.page.once('dialog', (d) => d.accept());
-  await host.page.click('#btn-close2');
+  await host.page.click('#btn-close');
   await expect(host.page.locator('#msg-text')).toHaveText('Room closed.');
-  for (const p of [asha, bilal, chitra]) await expect(p.page.locator('#msg-text')).toHaveText('The room was closed, or you were removed.');
+  for (const p of [asha, bilal, late]) await expect(p.page.locator('#msg-text')).toHaveText('The room was closed, or you were removed.');
   expect(await adminGet(`rooms/${code}`)).toBeNull();
   expect(await adminGet(`hostOf/${uids[0]}`)).toBeNull();
 
   expect(csp, 'CSP violations:\n' + csp.join('\n')).toEqual([]);
-  for (const p of players) await p.context.close();
+  for (const p of [...players, late]) await p.context.close();
 });

@@ -98,8 +98,13 @@ export function cleanName(raw) {
 }
 
 let serverOffset = 0;
+let offsetKnown = false;
+let offsetReady;
+const offsetPromise = new Promise((r) => { offsetReady = r; });
 const serverNow = () => Date.now() + serverOffset;
-onValue(ref(db, '.info/serverTimeOffset'), (s) => { serverOffset = s.val() || 0; });
+onValue(ref(db, '.info/serverTimeOffset'), (s) => { serverOffset = s.val() || 0; offsetKnown = true; offsetReady(); });
+// Wait (briefly) for the server clock offset before computing deadlines.
+const serverClock = () => Promise.race([offsetPromise, sleep(2000)]);
 
 const loadSession = () => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || null; } catch { return null; } };
 const saveSession = (s) => localStorage.setItem(STORE_KEY, JSON.stringify(s));
@@ -119,6 +124,11 @@ const S = {
 let bank = null;             // question bank cache
 let selected = null;         // option index selected (not yet locked)
 let revealing = false;
+let revealRetryAt = 0;       // back-off after a failed reveal
+let timerInterval = null;
+let roundUnsubs = [];
+let roundKey = null;
+let finishedRetry = null;    // timer for re-fetching revealed picks
 let lastCelebrated = null;
 
 const rid = (game, round) => `${game}_${round}`;
@@ -254,7 +264,9 @@ async function createGame() {
         // probably the code is taken: try another
       }
     }
-    homeError('Could not create a room right now. Please try again in a minute.');
+    homeError(mine
+      ? `You still host room ${mine}, but it could not be opened. Check your connection and try again.`
+      : 'Could not create a room right now. Please try again in a minute.');
   } finally {
     btn.disabled = false;
   }
@@ -314,27 +326,58 @@ function waitForApproval(c) {
     waitUnsub(); waitUnsub = null;
     if (await tryEnterRoom(c)) return;
     const banned = (await get(ref(db, `rooms/${c}/banned/${me}`)).catch(() => null))?.val();
-    clearSession();
     showMsg(banned ? 'The host removed you from this room.' : 'The host did not let you in this time.');
-  }, () => { clearSession(); showMsg('This room is no longer available.'); });
+  }, () => { if (code === c) showMsg('This room is no longer available.'); });
+  // #6: a pending player can see whether a game is running (and is told to keep waiting)
+  waitStatusUnsub = onValue(ref(db, `rooms/${c}/meta/status`), (s) => {
+    const st = s.val();
+    $('wait-status').textContent = st === 'playing' || st === 'ended'
+      ? 'A game is in progress. The host can let you in when it finishes.'
+      : '';
+  }, () => {});
 }
+let waitStatusUnsub = null;
 
 async function cancelWait() {
-  if (waitUnsub) { waitUnsub(); waitUnsub = null; }
-  if (code) await update(ref(db), { [`rooms/${code}/requests/${me}`]: null }).catch(() => {});
-  clearSession();
-  code = null;
+  const c = code;
+  exitRoom();
+  if (c) await update(ref(db), { [`rooms/${c}/requests/${me}`]: null }).catch(() => {});
   screen('home');
 }
 
-function showMsg(text) {
+// Leave the current room/waiting state completely: listeners, timers, cached state, session, URL.
+function exitRoom() {
   unsubscribeAll();
+  if (waitUnsub) { waitUnsub(); waitUnsub = null; }
+  if (waitStatusUnsub) { waitStatusUnsub(); waitStatusUnsub = null; }
+  for (const u of roundUnsubs) u();
+  roundUnsubs = []; roundKey = null;
+  clearInterval(timerInterval); timerInterval = null;
+  clearTimeout(finishedRetry); finishedRetry = null;
+  Object.assign(S, { meta: null, slots: {}, players: {}, presence: {}, state: null, requests: {}, used: {},
+    question: null, locked: {}, myPick: null, picks: {} });
+  S.finished = new Map();
+  revealing = false; revealRetryAt = 0; selected = null;
+  code = null; myPin = null;
+  clearSession();
+  show($('banner'), false);
+  const url = new URL(location.href);
+  if (url.searchParams.has('room')) { url.searchParams.delete('room'); history.replaceState(null, '', url); }
+}
+
+function showMsg(text) {
+  exitRoom();
   $('msg-text').textContent = text;
   screen('msg');
 }
 
 // ---------- in the room ----------
 function enterRoom(c) {
+  if (waitUnsub) { waitUnsub(); waitUnsub = null; }
+  if (waitStatusUnsub) { waitStatusUnsub(); waitStatusUnsub = null; }
+  for (const u of roundUnsubs) u();
+  roundUnsubs = []; roundKey = null;
+  clearInterval(timerInterval); timerInterval = null;
   code = c;
   unsubscribeAll();
   Object.assign(S, { meta: null, slots: {}, players: {}, presence: {}, state: null, requests: {}, used: {},
@@ -342,7 +385,7 @@ function enterRoom(c) {
   S.finished = new Map();
   const url = new URL(location.href);
   if (url.searchParams.get('room') !== c) { url.searchParams.set('room', c); history.replaceState(null, '', url); }
-  const kicked = () => { if (code !== c) return; clearSession(); showMsg('The room was closed, or you were removed.'); };
+  const kicked = () => { if (code !== c) return; showMsg('The room was closed, or you were removed.'); };
   listen(`rooms/${c}/meta`, (v) => {
     const wasHost = isHost();
     S.meta = v;
@@ -390,8 +433,6 @@ async function loadBank() {
 }
 
 // round-level listeners (re-created whenever the round changes)
-let roundUnsubs = [];
-let roundKey = null;
 function onState(v) {
   const prev = S.state;
   S.state = v;
@@ -420,6 +461,8 @@ function onState(v) {
 async function refreshFinished() {
   const st = S.state;
   if (!st || !code) return;
+  const roomAtStart = code;
+  let failed = false;
   const done = st.phase === 'results' || st.phase === 'final' ? st.round : st.round - 1;
   const jobs = [];
   for (let r = 1; r <= done; r++) {
@@ -429,9 +472,12 @@ async function refreshFinished() {
       const picks = {};
       s.forEach((c) => { const o = c.val() && c.val().option; if (Number.isInteger(o)) picks[c.key] = o; });
       S.finished.set(k, picks);
-    }).catch(() => {}));
+    }).catch(() => { failed = true; }));
   }
   await Promise.all(jobs);
+  if (failed && code === roomAtStart && !finishedRetry) {
+    finishedRetry = setTimeout(() => { finishedRetry = null; if (code === roomAtStart) refreshFinished().then(render); }, 2000);
+  }
 }
 
 function totals() {
@@ -455,7 +501,7 @@ function render() {
 function renderBanner() {
   const host = S.meta.hostUid;
   const p = S.presence[host];
-  const off = host !== me && p && !p.online && serverNow() - (p.lastSeen || 0) > 60000;
+  const off = offsetKnown && host !== me && p && !p.online && serverNow() - (p.lastSeen || 0) > 60000;
   const b = $('banner');
   b.textContent = off ? 'Host disconnected. Waiting for them to come back…' : '';
   show(b, !!off);
@@ -510,6 +556,7 @@ function renderLobby() {
   }
   show($('btn-start'), host);
   show($('btn-close'), host);
+  show($('btn-leave'), !host);
   $('btn-start').disabled = !(uids.length >= 3 && uids.length <= 4);
   $('btn-start').textContent = uids.length >= 3 ? 'Start game' : `Need ${3 - uids.length} more player${uids.length === 2 ? '' : 's'}`;
   show($('lobby-wait'), !host);
@@ -526,7 +573,6 @@ function questionText(q) {
   return item ? item.q : '…';
 }
 
-let timerInterval = null;
 function renderQuestion() {
   screen('question');
   const st = S.state, q = S.question;
@@ -568,7 +614,8 @@ function renderQuestion() {
 
 // Host: move to results when every approved online player has locked in, or the timer ran out.
 function hostTick() {
-  if (!isHost() || !S.state || S.state.phase !== 'question' || revealing || !S.question) return;
+  if (!code || !isHost() || !S.state || S.state.phase !== 'question' || revealing || !S.question) return;
+  if (Date.now() < revealRetryAt) return;
   const uids = slotUids();
   const online = uids.filter((u) => isOnline(u) || u === me);
   const allLocked = online.length > 0 && online.every((u) => S.locked[u]);
@@ -579,8 +626,13 @@ function hostTick() {
 async function reveal() {
   if (revealing) return;
   revealing = true;
-  try { await update(ref(db), { [`rooms/${code}/state/phase`]: 'results' }); }
-  catch { revealing = false; toast('Could not reveal. Retrying…'); }
+  const c = code;
+  try { await update(ref(db), { [`rooms/${c}/state/phase`]: 'results' }); }
+  catch {
+    revealing = false;
+    revealRetryAt = Date.now() + 3000;
+    if (code === c) toast('Could not reveal. Retrying…');
+  }
 }
 
 function outcomeText(res, q) {
@@ -670,6 +722,7 @@ function renderFinal() {
   if (rows[0] && rows[0][0] === me && rows[0][1] > 0 && lastCelebrated !== k) { lastCelebrated = k; confetti(); }
   show($('btn-again'), isHost());
   show($('btn-close2'), isHost());
+  show($('btn-leave2'), !isHost());
   show($('f-wait'), !isHost());
 }
 
@@ -708,14 +761,6 @@ async function closeRoom() {
   try {
     await update(ref(db), { [`rooms/${c}`]: null, [`roomIndex/${c}`]: null, [`roomSecrets/${c}`]: null, [`hostOf/${me}`]: null });
   } catch (e) { console.warn('close failed', e); return toast('Could not close the room.'); }
-  unsubscribeAll();
-  for (const u of roundUnsubs) u();
-  roundUnsubs = []; roundKey = null;
-  clearSession();
-  code = null; myPin = null;
-  const url = new URL(location.href);
-  url.searchParams.delete('room');
-  history.replaceState(null, '', url);
   showMsg('Room closed.');
 }
 
@@ -734,6 +779,7 @@ function pickQuestion() {
 
 async function startRound(round, extra = {}) {
   if (!bank) await loadBank();
+  await serverClock();
   const { type, qid, needReset } = pickQuestion();
   const item = qid && bank[type][qid];
   if (!item) throw new Error('question bank unavailable');
@@ -762,7 +808,6 @@ async function startGame() {
   const btn = $('btn-start');
   btn.disabled = true;
   const extra = { [`rooms/${code}/meta/status`]: 'playing' };
-  for (const uid of Object.keys(S.requests || {})) extra[`rooms/${code}/requests/${uid}`] = null;
   try { await startRound(1, extra); } catch (e) { console.warn('start failed', e); toast('Could not start the game.'); btn.disabled = false; }
 }
 
@@ -801,19 +846,29 @@ async function lockIn() {
     });
   } catch {
     toast('Too late, or already locked in.');
+    render();
   }
 }
 
 async function leaveRoom() {
-  unsubscribeAll();
-  for (const u of roundUnsubs) u();
-  roundUnsubs = []; roundKey = null;
-  if (code && me) await update(ref(db), { [`rooms/${code}/presence/${me}`]: { online: false, lastSeen: serverTimestamp() } }).catch(() => {});
-  clearSession();
-  code = null;
-  const url = new URL(location.href);
-  url.searchParams.delete('room');
-  history.replaceState(null, '', url);
+  const c = code;
+  if (!c || isHost()) return;
+  const inLobby = S.state && S.state.phase === 'lobby';
+  const slot = Object.keys(S.slots).find((k) => S.slots[k] === me);
+  if (inLobby && slot) {
+    // give the seat back (rules allow this only in the lobby); you can ask to join again later
+    try {
+      await update(ref(db), {
+        [`rooms/${c}/slots/${slot}`]: null,
+        [`rooms/${c}/players/${me}`]: null,
+        [`rooms/${c}/presence/${me}`]: null,
+      });
+    } catch (e) { console.warn('leave failed', e); return toast('Could not leave. Try again.'); }
+  } else {
+    // mid-game: keep the seat so your rounds still count; rejoin with the room code
+    await update(ref(db), { [`rooms/${c}/presence/${me}`]: { online: false, lastSeen: serverTimestamp() } }).catch(() => {});
+  }
+  exitRoom();
   screen('home');
 }
 
@@ -876,7 +931,7 @@ $('btn-leave').addEventListener('click', leaveRoom);
 $('btn-close').addEventListener('click', closeRoom);
 $('btn-close2').addEventListener('click', closeRoom);
 $('btn-leave2').addEventListener('click', leaveRoom);
-$('btn-home').addEventListener('click', () => { code = null; screen('home'); });
+$('btn-home').addEventListener('click', () => { exitRoom(); screen('home'); });
 $('set-deck').addEventListener('change', (e) => saveSetting('deck', e.target.value));
 $('set-rounds').addEventListener('change', (e) => saveSetting('totalRounds', Number(e.target.value)));
 $('set-timer').addEventListener('change', (e) => saveSetting('timer', Number(e.target.value)));
