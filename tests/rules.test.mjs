@@ -698,9 +698,8 @@ test('a pending player can read only the room status (to learn a game is running
 });
 
 // =====================================================================
-// Admin role and "End game now"
+"End game now"
 // =====================================================================
-const makeAdmin = (uid) => admin((d) => d.ref(`config/admins/${uid}`).set(true));
 const endEarly = (code, round) => ({ [`rooms/${code}/state`]: { phase: 'final', round, game: 1, early: true }, [`rooms/${code}/meta/status`]: 'ended' });
 
 test('host can end the game now from question (unrevealed round dropped) or results (round kept)', async () => {
@@ -717,37 +716,11 @@ test('host can end the game now from question (unrevealed round dropped) or resu
   await assertFails(db('host').ref('rooms/KMNPQ/state/early').set(true));
 });
 
-test('admins (config/admins) can read any room, end its game and delete it; nobody else can', async () => {
+test('no admin role exists: config/admins is unreadable and unwritable for everyone', async () => {
   await seedQuestion('ABCDE', { timer: 0, picks: { p1: 1 } });
+  await assertFails(db('boss').ref('config/admins/boss').set(true));
+  await assertFails(read('boss', 'config/admins'));
   await assertFails(read('boss', 'rooms/ABCDE/state'));
-  await assertFails(upd('boss', endEarly('ABCDE', 0)));
   await assertFails(upd('boss', { 'rooms/ABCDE': null }));
   await assertFails(db('boss').ref('roomIndex').once('value'));
-  await assertFails(db('boss').ref('config/admins/boss').set(true));          // cannot make yourself admin
-  await makeAdmin('boss');
-  await assertSucceeds(read('boss', 'config/admins/boss'));
-  await assertFails(read('p1', 'config/admins/boss'));
-  await assertFails(read('boss', 'config/admins'));
-  await assertSucceeds(read('boss', 'rooms/ABCDE/state'));
-  await assertSucceeds(read('boss', 'rooms/ABCDE/players'));
-  await assertSucceeds(db('boss').ref('roomIndex').once('value'));             // full list, no query limit
-  await assertFails(read('boss', 'rooms/ABCDE/rounds/1_1/picks'));             // still hidden during question
-  await assertFails(read('boss', 'roomSecrets/ABCDE'));                        // PIN stays host-only
-  await assertFails(upd('boss', pickPayload('boss', 1)));                      // admin is not a player
-  await assertFails(db('boss').ref('rooms/ABCDE/meta/totalRounds').set(5));    // admin may change status only
-  await assertSucceeds(upd('boss', endEarly('ABCDE', 0)));
-  await assertSucceeds(upd('boss', { 'rooms/ABCDE': null, 'roomIndex/ABCDE': null, 'roomSecrets/ABCDE': null, 'hostOf/host': null }));
-  assert.equal(await readVal('rooms/ABCDE'), null);
-  assert.equal(await readVal('hostOf/host'), null);
-});
-
-test('admin flush: many rooms deleted in one write', async () => {
-  for (const c of ['ABCDE', 'FGHJK', 'KMNPQ']) await seedRoom(c, { members: ['h' + c, 'p1', 'p2'] });
-  await makeAdmin('boss');
-  const u = {};
-  for (const c of ['ABCDE', 'FGHJK', 'KMNPQ']) Object.assign(u, { [`rooms/${c}`]: null, [`roomIndex/${c}`]: null, [`roomSecrets/${c}`]: null, [`hostOf/h${c}`]: null });
-  await assertFails(upd('notboss', u));
-  await assertSucceeds(upd('boss', u));
-  assert.equal(await readVal('rooms'), null);
-  assert.equal(await readVal('roomIndex'), null);
 });

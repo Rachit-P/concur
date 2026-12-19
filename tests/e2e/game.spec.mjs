@@ -253,14 +253,12 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
   for (const p of [...players, late]) await p.context.close();
 });
 
-test('End game now (host) and admin panel flush', async ({ browser }) => {
+test('End game now (host only)', async ({ browser }) => {
   const csp = [];
   const host = await newPlayer(browser, 'Hema', csp);
   const arun = await newPlayer(browser, 'Arun', csp);
   const bela = await newPlayer(browser, 'Bela', csp);
-  const boss = await newPlayer(browser, 'Boss', csp);
   const trio = [host, arun, bela];
-  await expect(boss.page.locator('#btn-admin')).toBeHidden(); // not an admin yet
 
   // open room (no PIN), 2 players join and are admitted
   await host.page.fill('#name', 'Hema');
@@ -304,21 +302,13 @@ test('End game now (host) and admin panel flush', async ({ browser }) => {
     await expect.poll(() => scoresOn(p.page)).toEqual({ Hema: 1, Arun: 1, Bela: 0 });
   }
 
-  // make Boss an admin (what `npm run admin -- grant` does), reload -> Admin panel
-  const bossUid = await uidOf(boss.page);
-  await env.withSecurityRulesDisabled((ctx) => ctx.database(DBURL).ref(`config/admins/${bossUid}`).set(true));
-  await boss.page.reload();
-  await expect(boss.page.locator('#btn-admin')).toBeVisible();
-  await boss.page.click('#btn-admin');
-  await expect(boss.page.locator(`#admin-rooms li[data-code="${code}"]`)).toContainText('final');
-  await expect(boss.page.locator(`#admin-rooms li[data-code="${code}"]`)).toContainText('Hema');
-  boss.page.once('dialog', (d) => d.accept());
-  await boss.page.click('#btn-flush');
-  await expect(boss.page.locator('#admin-empty')).toBeVisible();
-  for (const p of trio) await expect(p.page.locator('#msg-text')).toHaveText('The room was closed, or you were removed.');
+  // the host closes the room from the final screen
+  host.page.once('dialog', (d) => d.accept());
+  await host.page.click('#btn-close2');
+  for (const p of [arun, bela]) await expect(p.page.locator('#msg-text')).toHaveText('The room was closed, or you were removed.');
   expect(await adminGet(`rooms/${code}`)).toBeNull();
   expect(await adminGet(`roomIndex/${code}`)).toBeNull();
 
   expect(csp, 'CSP violations:\n' + csp.join('\n')).toEqual([]);
-  for (const p of [...trio, boss]) await p.context.close();
+  for (const p of trio) await p.context.close();
 });

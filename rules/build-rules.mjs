@@ -19,11 +19,8 @@ const roomMissing = `!${R}.exists()`;
 const lobby = `${R}.child('meta/status').val() === 'lobby'`;
 const phase = `${R}.child('state/phase').val()`;
 const currentRid = `${R}.child('state/game').val() + '_' + ${R}.child('state/round').val()`;
-// Admins: config/admins/{uid} === true, written only with the Firebase CLI.
-const isAdmin = "root.child('config/admins/' + auth.uid).val() === true";
-const memberRead = and(signedIn, or(isMember, isAdmin), notExpired);
+const memberRead = and(signedIn, isMember, notExpired);
 const hostAlive = and(signedIn, isHost, notExpired);
-const adminAlive = and(signedIn, isAdmin, notExpired);
 // newData-relative room at a given depth below rooms/$code
 const nRoom = (d) => up(d);
 const nRoot = (d) => up(d + 2);
@@ -73,11 +70,7 @@ const metaHostUpdate = and(
 );
 const meta = obj({
   '.read': memberRead,
-  '.write': or(metaCreate, metaHostUpdate, and(
-    adminAlive,
-    ...['hostUid', 'createdAt', 'hasPin', 'lastRequestAt', 'deck', 'totalRounds', 'timer']
-      .map((k) => `newData.child('${k}').val() === data.child('${k}').val()`)
-  )),
+  '.write': or(metaCreate, metaHostUpdate),
   '.validate': "newData.hasChildren(['hostUid', 'createdAt', 'hasPin', 'status', 'deck', 'totalRounds', 'timer'])",
   hostUid: { '.validate': 'newData.isString()' },
   createdAt: { '.validate': 'newData.isNumber()' },
@@ -257,7 +250,7 @@ const transition = or(
 );
 const state = obj({
   '.read': memberRead,
-  '.write': or(and(creating(1)), hostAlive, adminAlive),
+  '.write': or(and(creating(1)), hostAlive),
   '.validate': and(
     "newData.hasChildren(['phase', 'round', 'game'])",
     transition,
@@ -372,7 +365,6 @@ const rules = {
     // Admin switches (written only with the Firebase CLI / console, which bypass rules).
     config: obj({
       creationLocked: { '.read': signedIn },
-      admins: { $uid: { '.read': and(signedIn, '$uid === auth.uid') } },
     }),
     // hostOf/{uid} = code of the one room this user hosts.
     hostOf: {
@@ -395,7 +387,7 @@ const rules = {
       },
     },
     roomIndex: {
-      '.read': or(and(signedIn, 'query.orderByValue === true', 'query.limitToFirst <= 20'), and(signedIn, isAdmin)),
+      '.read': and(signedIn, 'query.orderByValue === true', 'query.limitToFirst <= 20'),
       '.indexOn': ['.value'],
       $code: {
         '.write': or(
@@ -432,8 +424,7 @@ const rules = {
       $code: obj({
         '.write': or(
           and(signedIn, '!newData.exists()', expired),
-          and(signedIn, '!newData.exists()', isHost, `!${up(2)}.child('hostOf/' + auth.uid).exists()`),
-          and(signedIn, '!newData.exists()', isAdmin)
+          and(signedIn, '!newData.exists()', isHost, `!${up(2)}.child('hostOf/' + auth.uid).exists()`)
         ),
         meta,
         slots,
