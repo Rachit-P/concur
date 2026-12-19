@@ -129,7 +129,10 @@ let timerInterval = null;
 let roundUnsubs = [];
 let roundKey = null;
 let finishedRetry = null;    // timer for re-fetching revealed picks
-let lastCelebrated = null;
+let lastCelebrated = null;   // room-scoped key of the last confetti (rid alone repeats across rooms)
+let leaving = false;         // our own "leave" write is in flight: our seat vanishing is not a kick
+let bankRetry = null;        // timer for re-loading the question bank after a failure
+let bankDelay = 2000;
 
 const rid = (game, round) => `${game}_${round}`;
 const isHost = () => S.meta && S.meta.hostUid === me;
@@ -325,7 +328,10 @@ function waitForApproval(c) {
     if (s.exists() || !waitUnsub) return;
     waitUnsub(); waitUnsub = null;
     if (await tryEnterRoom(c)) return;
-    const banned = (await get(ref(db, `rooms/${c}/banned/${me}`)).catch(() => null))?.val();
+    // Reading your own ban flag only works while the room exists, so a refusal means it is gone.
+    let banned;
+    try { banned = (await get(ref(db, `rooms/${c}/banned/${me}`))).val(); }
+    catch { return showMsg('The room was closed.'); }
     showMsg(banned ? 'The host removed you from this room.' : 'The host did not let you in this time.');
   }, () => { if (code === c) showMsg('This room is no longer available.'); });
   // #6: a pending player can see whether a game is running (and is told to keep waiting)
@@ -347,6 +353,8 @@ async function cancelWait() {
 
 // Leave the current room/waiting state completely: listeners, timers, cached state, session, URL.
 function exitRoom() {
+  // drop the queued "offline" write so it can never touch this room after we have left it
+  if (code && me) onDisconnect(ref(db, `rooms/${code}/presence/${me}`)).cancel().catch(() => {});
   unsubscribeAll();
   if (waitUnsub) { waitUnsub(); waitUnsub = null; }
   if (waitStatusUnsub) { waitStatusUnsub(); waitStatusUnsub = null; }
@@ -357,7 +365,9 @@ function exitRoom() {
   Object.assign(S, { meta: null, slots: {}, players: {}, presence: {}, state: null, requests: {}, used: {},
     question: null, locked: {}, myPick: null, picks: {} });
   S.finished = new Map();
-  revealing = false; revealRetryAt = 0; selected = null;
+  revealing = false; revealRetryAt = 0; selected = null; leaving = false;
+  clearTimeout(bankRetry); bankRetry = null;
+  const bars = $('bars'); clear(bars); delete bars.dataset.rid;
   code = null; myPin = null;
   clearSession();
   show($('banner'), false);
@@ -394,7 +404,7 @@ function enterRoom(c) {
   }, kicked);
   listen(`rooms/${c}/slots`, (v) => {
     S.slots = v || {};
-    if (S.meta && !slotUids().includes(me)) return kicked();
+    if (S.meta && !slotUids().includes(me)) { if (leaving) return; return kicked(); }
     render();
   }, kicked);
   listen(`rooms/${c}/players`, (v) => { S.players = v || {}; render(); });
@@ -428,8 +438,18 @@ function setupPresence() {
 
 async function loadBank() {
   if (bank) return;
-  try { bank = (await get(ref(db, 'questionBank'))).val() || { about: {}, opinion: {} }; render(); }
-  catch (e) { console.warn('bank load failed', e); toast('Could not load questions.'); }
+  try {
+    bank = (await get(ref(db, 'questionBank'))).val() || { about: {}, opinion: {} };
+    bankDelay = 2000;
+    render();
+  } catch (e) {
+    console.warn('bank load failed', e);
+    if (bankDelay === 2000) toast('Could not load questions. Retrying…');
+    if (!bankRetry && code) {
+      bankRetry = setTimeout(() => { bankRetry = null; if (code) loadBank(); }, bankDelay);
+      bankDelay = Math.min(bankDelay * 2, 30000);
+    }
+  }
 }
 
 // round-level listeners (re-created whenever the round changes)
@@ -462,6 +482,7 @@ async function refreshFinished() {
   const st = S.state;
   if (!st || !code) return;
   const roomAtStart = code;
+  const map = S.finished;
   let failed = false;
   const done = st.phase === 'results' || st.phase === 'final' ? st.round : st.round - 1;
   const jobs = [];
@@ -471,7 +492,7 @@ async function refreshFinished() {
     jobs.push(get(ref(db, `rooms/${code}/rounds/${k}/picks`)).then((s) => {
       const picks = {};
       s.forEach((c) => { const o = c.val() && c.val().option; if (Number.isInteger(o)) picks[c.key] = o; });
-      S.finished.set(k, picks);
+      if (code === roomAtStart && S.finished === map) map.set(k, picks);
     }).catch(() => { failed = true; }));
   }
   await Promise.all(jobs);
@@ -525,10 +546,15 @@ function renderLobby() {
     if (uid === S.meta.hostUid) li.append(el('span', 'tag', 'host'));
     if (uid === me) li.append(el('span', 'tag you', 'you'));
     if (host && uid !== me) {
-      const b = el('button', 'btn mini danger', 'Remove');
-      b.type = 'button';
-      b.addEventListener('click', () => removePlayer(uid));
-      li.append(b);
+      const rm = el('button', 'btn mini warn', 'Remove');
+      rm.type = 'button';
+      rm.title = 'Free the seat. They can ask to join again.';
+      rm.addEventListener('click', () => removePlayer(uid, false));
+      const bn = el('button', 'btn mini danger', '🚫 Ban');
+      bn.type = 'button';
+      bn.title = 'Free the seat and block them from this room.';
+      bn.addEventListener('click', () => removePlayer(uid, true));
+      li.append(rm, bn);
     }
     list.append(li);
   }
@@ -679,9 +705,10 @@ function renderResults() {
   $('r-outcome').textContent = outcomeText(res, q);
   $('r-outcome').dataset.reason = res.reason;
   const total = Object.keys(picks).length || 1;
-  if (bars.dataset.rid !== k) {
+  const barKey = `${code}:${k}`;
+  if (bars.dataset.rid !== barKey) {
     clear(bars);
-    bars.dataset.rid = k;
+    bars.dataset.rid = barKey;
     for (let i = 0; i < 4; i++) {
       const row = el('div', `bar-row opt-${'abcd'[i]}` + (res.winningOption === i ? ' win' : ''));
       row.dataset.i = String(i);
@@ -696,7 +723,7 @@ function renderResults() {
       bars.append(row);
       requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = `${(res.counts[i] / total) * 100}%`; }));
     }
-    if (res.winners.includes(me) && lastCelebrated !== k) { lastCelebrated = k; confetti(); }
+    if (res.winners.includes(me) && lastCelebrated !== barKey) { lastCelebrated = barKey; confetti(); }
   }
   renderScores($('r-scores'), totals());
   const host = isHost();
@@ -721,7 +748,7 @@ function renderFinal() {
     step.append(el('span', 'medal', medals[idx]), el('span', 'pname', nameOf(uid)), el('span', 'pts', `${score} pt${score === 1 ? '' : 's'}`));
     pod.append(step);
   }
-  const k = 'final_' + S.state.game;
+  const k = `${code}:final_${S.state.game}`;
   if (rows[0] && rows[0][0] === me && rows[0][1] > 0 && lastCelebrated !== k) { lastCelebrated = k; confetti(); }
   show($('f-early'), S.state.early === true);
   show($('btn-again'), isHost());
@@ -749,20 +776,20 @@ async function ban(uid) {
   await update(ref(db), { [`rooms/${code}/requests/${uid}`]: null, [`rooms/${code}/banned/${uid}`]: true })
     .catch(() => toast('Could not ban.'));
 }
-async function removePlayer(uid) {
+async function removePlayer(uid, banToo) {
   const slot = Object.keys(S.slots).find((k) => S.slots[k] === uid);
   if (!slot || slot === '0') return;
-  await update(ref(db), {
-    [`rooms/${code}/slots/${slot}`]: null,
-    [`rooms/${code}/players/${uid}`]: null,
-    [`rooms/${code}/banned/${uid}`]: true,
-  }).catch(() => toast('Players can only be removed in the lobby.'));
+  if (banToo && !confirm(`Ban ${nameOf(uid)}? They can never rejoin this room.`)) return;
+  const u = { [`rooms/${code}/slots/${slot}`]: null, [`rooms/${code}/players/${uid}`]: null };
+  if (banToo) u[`rooms/${code}/banned/${uid}`] = true;
+  await update(ref(db), u).catch(() => toast('Players can only be removed in the lobby.'));
 }
 async function closeRoom() {
   if (!isHost() || !code) return;
   if (!confirm('Close this room for everyone? This cannot be undone.')) return;
   const c = code;
   try {
+    await onDisconnect(ref(db, `rooms/${c}/presence/${me}`)).cancel().catch(() => {});
     await update(ref(db), { [`rooms/${c}`]: null, [`roomIndex/${c}`]: null, [`roomSecrets/${c}`]: null, [`hostOf/${me}`]: null });
   } catch (e) { console.warn('close failed', e); return toast('Could not close the room.'); }
   showMsg('Room closed.');
@@ -771,8 +798,15 @@ async function closeRoom() {
 // "End game now": jump to the final scores. From a question, the unrevealed round is dropped
 // (round - 1) so it can never score; from results, the revealed round counts.
 function endGameUpdate(c, st) {
-  const round = st.phase === 'question' ? st.round - 1 : st.round;
-  return { [`rooms/${c}/state`]: { phase: 'final', round, game: st.game, early: true }, [`rooms/${c}/meta/status`]: 'ended' };
+  const u = { [`rooms/${c}/meta/status`]: 'ended' };
+  if (st.phase === 'question') {
+    // the unrevealed round never scores, and its picks stay private (rules check this flag)
+    u[`rooms/${c}/rounds/${rid(st.game, st.round)}/dropped`] = true;
+    u[`rooms/${c}/state`] = { phase: 'final', round: st.round - 1, game: st.game, early: true };
+  } else {
+    u[`rooms/${c}/state`] = { phase: 'final', round: st.round, game: st.game, early: true };
+  }
+  return u;
 }
 async function endGameNow() {
   if (!code || !S.state || !isHost()) return;
@@ -875,13 +909,21 @@ async function leaveRoom() {
   const slot = Object.keys(S.slots).find((k) => S.slots[k] === me);
   if (inLobby && slot) {
     // give the seat back (rules allow this only in the lobby); you can ask to join again later
+    leaving = true;
     try {
+      await onDisconnect(ref(db, `rooms/${c}/presence/${me}`)).cancel().catch(() => {});
       await update(ref(db), {
         [`rooms/${c}/slots/${slot}`]: null,
         [`rooms/${c}/players/${me}`]: null,
         [`rooms/${c}/presence/${me}`]: null,
       });
-    } catch (e) { console.warn('leave failed', e); return toast('Could not leave. Try again.'); }
+    } catch (e) {
+      // e.g. the host started the game at the same moment: we are still seated, so stay in the room
+      console.warn('leave failed', e);
+      leaving = false;
+      if (code === c) { setupPresence(); render(); }
+      return toast('Could not leave (the game may have started).');
+    }
   } else {
     // mid-game: keep the seat so your rounds still count; rejoin with the room code
     await update(ref(db), { [`rooms/${c}/presence/${me}`]: { online: false, lastSeen: serverTimestamp() } }).catch(() => {});

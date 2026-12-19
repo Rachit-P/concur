@@ -118,7 +118,7 @@ const slotRemove = and(
   '$slot.matches(/^[1-3]$/)',
   'data.exists()',
   '!newData.exists()',
-  `${up(2)}.child('banned/' + data.val()).val() === true`,
+  // ban is optional: "Remove" frees the seat (they may ask again), "Ban" also blocks them
   `!${up(2)}.child('players/' + data.val()).exists()`
 );
 const slotCreate = and(creating(2), "$slot === '0'", 'newData.val() === auth.uid');
@@ -159,7 +159,6 @@ const players = {
         lobby,
         '$uid !== auth.uid',
         '!newData.exists()',
-        `${up(2)}.child('banned/' + $uid).val() === true`,
         `!(${inAnyNewSlot('$uid', 2)})`
       ),
       // the player leaves on their own in the lobby (not banned; may request again)
@@ -244,7 +243,8 @@ const transition = or(
   // results -> final: same round
   and(`${oP} === 'results'`, `${nP} === 'final'`, sameRG),
   // question -> final ("End game now"): the unrevealed round is dropped (round - 1), so it never scores
-  and(`${oP} === 'question'`, `${nP} === 'final'`, `${nR} === ${oR} - 1`, `${nG} === ${oG}`, "newData.child('early').val() === true"),
+  and(`${oP} === 'question'`, `${nP} === 'final'`, `${nR} === ${oR} - 1`, `${nG} === ${oG}`, "newData.child('early').val() === true",
+      `${up(1)}.child('rounds/' + ${oG} + '_' + ${oR} + '/dropped').val() === true`),
   // final -> lobby: a new game, round 0
   and(`${oP} === 'final'`, `${nP} === 'lobby'`, `${nR} === 0`, `${nG} === ${oG} + 1`)
 );
@@ -331,10 +331,20 @@ const pickWindow = and(
   `${R}.child('rounds/' + $rid + '/question').exists()`,
   timerOk
 );
-const picksReadable = or(`${currentRid} !== $rid`, `${phase} === 'results'`, `${phase} === 'final'`);
+const picksReadable = and(
+  or(`${currentRid} !== $rid`, `${phase} === 'results'`, `${phase} === 'final'`),
+  // a round abandoned by "End game now" was never revealed: its picks stay private forever
+  `!${R}.child('rounds/' + $rid + '/dropped').exists()`
+);
 const rounds = {
   $rid: obj({
     question,
+    // set only by the host, only for the current round, only in the same write that ends the game early
+    dropped: {
+      '.read': memberRead,
+      '.write': and(hostAlive, '!data.exists()', `${phase} === 'question'`, `${currentRid} === $rid`, `${up(3)}.child('state/phase').val() === 'final'`),
+      '.validate': 'newData.val() === true',
+    },
     locked: {
       '.read': memberRead,
       $uid: {

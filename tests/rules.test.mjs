@@ -384,10 +384,18 @@ test('host meta updates: allowed for settings, denied for hostUid/createdAt/hasP
   await assertFails(db('host').ref('rooms/ABCDE/meta/evil').set(1));
 });
 
-test('removing a player in the lobby clears their seat and bans them; banned users can never re-request', async () => {
+test('host can free a seat without banning (they may ask again), or remove + ban', async () => {
+  await seedRoom('FGHJK', { members: ['host', 'p1', 'p2'], hasPin: false });
+  await assertFails(upd('host', { 'rooms/FGHJK/slots/1': null }));                 // players entry must go too
+  await assertFails(upd('p2', { 'rooms/FGHJK/slots/1': null, 'rooms/FGHJK/players/p1': null })); // only the host
+  await assertSucceeds(upd('host', { 'rooms/FGHJK/slots/1': null, 'rooms/FGHJK/players/p1': null }));
+  assert.equal(await readVal('rooms/FGHJK/banned/p1'), null);
+  await assertFails(read('p1', 'rooms/FGHJK/state'));                              // no longer a member
+  await assertSucceeds(upd('p1', joinPayload('p1', 'FGHJK', { pin: null })));               // but may ask again
+});
+
+test('removing a player with a ban clears their seat; banned users can never re-request', async () => {
   await seedRoom('ABCDE', { members: ['host', 'p1', 'p2'] });
-  // must ban in the same update
-  await assertFails(upd('host', { 'rooms/ABCDE/slots/1': null, 'rooms/ABCDE/players/p1': null }));
   await assertSucceeds(upd('host', { 'rooms/ABCDE/slots/1': null, 'rooms/ABCDE/players/p1': null, 'rooms/ABCDE/banned/p1': true }));
   await assertFails(read('p1', 'rooms/ABCDE/state'));
   await assertFails(upd('p1', joinPayload('p1', 'ABCDE')));
@@ -700,15 +708,21 @@ test('a pending player can read only the room status (to learn a game is running
 // =====================================================================
 "End game now"
 // =====================================================================
-const endEarly = (code, round) => ({ [`rooms/${code}/state`]: { phase: 'final', round, game: 1, early: true }, [`rooms/${code}/meta/status`]: 'ended' });
+const endEarly = (code, round, dropped) => ({
+  [`rooms/${code}/state`]: { phase: 'final', round, game: 1, early: true }, [`rooms/${code}/meta/status`]: 'ended',
+  ...(dropped ? { [`rooms/${code}/rounds/${dropped}/dropped`]: true } : {}),
+});
 
 test('host can end the game now from question (unrevealed round dropped) or results (round kept)', async () => {
   await seedQuestion('ABCDE', { timer: 0, picks: { p1: 1, p2: 1 } });
   await admin((d) => d.ref('rooms/ABCDE/state/round').set(3)); // pretend we are in round 3
-  await assertFails(upd('host', endEarly('ABCDE', 3)));                       // must drop the unrevealed round
-  await assertFails(upd('host', { ...endEarly('ABCDE', 2), 'rooms/ABCDE/state': { phase: 'final', round: 2, game: 1 } })); // needs early flag
-  await assertFails(upd('p1', endEarly('ABCDE', 2)));                         // players cannot
-  await assertSucceeds(upd('host', endEarly('ABCDE', 2)));
+  await assertFails(upd('host', endEarly('ABCDE', 3, '1_3')));                // must drop the unrevealed round
+  await assertFails(upd('host', endEarly('ABCDE', 2)));                       // must mark it dropped
+  await assertFails(upd('host', endEarly('ABCDE', 2, '1_2')));                // ...the CURRENT round, not another
+  await assertFails(upd('host', { ...endEarly('ABCDE', 2, '1_3'), 'rooms/ABCDE/state': { phase: 'final', round: 2, game: 1 } })); // needs early flag
+  await assertFails(upd('p1', endEarly('ABCDE', 2, '1_3')));                  // players cannot
+  await assertFails(db('host').ref('rooms/ABCDE/rounds/1_3/dropped').set(true)); // only together with ending the game
+  await assertSucceeds(upd('host', endEarly('ABCDE', 2, '1_3')));
   await seedRoom('FGHJK', { status: 'playing', phase: 'results', round: 2 });
   await assertSucceeds(upd('host', { 'rooms/FGHJK/state': { phase: 'final', round: 2, game: 1, early: true }, 'rooms/FGHJK/meta/status': 'ended' }));
   // early flag is only valid on the final screen
@@ -723,4 +737,15 @@ test('no admin role exists: config/admins is unreadable and unwritable for every
   await assertFails(read('boss', 'rooms/ABCDE/state'));
   await assertFails(upd('boss', { 'rooms/ABCDE': null }));
   await assertFails(db('boss').ref('roomIndex').once('value'));
+});
+
+test('picks of a round dropped by "End game now" are never readable', async () => {
+  await seedQuestion('ABCDE', { timer: 0, picks: { p1: 1, p2: 2 } });   // round 1_1 in progress
+  await assertSucceeds(upd('host', endEarly('ABCDE', 0, '1_1')));
+  for (const u of ['host', 'p1', 'p2']) {
+    await assertFails(read(u, 'rooms/ABCDE/rounds/1_1/picks'));
+    await assertFails(read(u, `rooms/ABCDE/rounds/1_1/picks/${u === 'p2' ? 'p1' : 'p2'}`));
+  }
+  await assertSucceeds(read('p1', 'rooms/ABCDE/rounds/1_1/picks/p1'));   // your own pick, as always
+  await assertFails(db('host').ref('rooms/ABCDE/rounds/1_1/dropped').remove()); // cannot be undone
 });

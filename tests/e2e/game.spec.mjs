@@ -240,6 +240,12 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
   await req('Late').getByRole('button', { name: /Admit/ }).click();
   await expect(late.page.locator('#screen-lobby')).toBeVisible();
   await expect(host.page.locator('#player-count')).toHaveText('(4/4)');
+  // "Remove" frees Late's seat WITHOUT a ban (they could ask again)
+  const lateUid = await uidOf(late.page);
+  await host.page.locator(`#players li[data-uid="${lateUid}"]`).getByRole('button', { name: 'Remove' }).click();
+  await expect(late.page.locator('#msg-text')).toHaveText('The room was closed, or you were removed.');
+  await expect(host.page.locator('#player-count')).toHaveText('(3/4)');
+  expect(await adminGet(`rooms/${code}/banned/${lateUid}`)).toBeNull();
 
   // --- host closes the room: everyone is told, and the room + host lock are gone
   host.page.once('dialog', (d) => d.accept());
@@ -250,7 +256,10 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
   expect(await adminGet(`hostOf/${uids[0]}`)).toBeNull();
 
   expect(csp, 'CSP violations:\n' + csp.join('\n')).toEqual([]);
+  // everyone closes their tab later: no queued "offline" write may recreate the deleted room
   for (const p of [...players, late]) await p.context.close();
+  await new Promise((r) => setTimeout(r, 2500));
+  expect(await adminGet(`rooms/${code}`), 'zombie room recreated by a disconnect write').toBeNull();
 });
 
 test('End game now (host only)', async ({ browser }) => {
@@ -301,6 +310,11 @@ test('End game now (host only)', async ({ browser }) => {
     await expect(p.page.locator('#f-early')).toBeVisible();
     await expect.poll(() => scoresOn(p.page)).toEqual({ Hema: 1, Arun: 1, Bela: 0 });
   }
+  // round 2 was dropped: nobody can ever read its picks (Bela's pick stays private)
+  const [hemaUid, arunUid, belaUid] = [await uidOf(host.page), await uidOf(arun.page), await uidOf(bela.page)];
+  expect(await adminGet(`rooms/${code}/rounds/1_2/dropped`)).toBe(true);
+  await assertFails(as(arunUid).ref(`rooms/${code}/rounds/1_2/picks`).once('value'));
+  await assertFails(as(hemaUid).ref(`rooms/${code}/rounds/1_2/picks/${belaUid}`).once('value'));
 
   // the host closes the room from the final screen
   host.page.once('dialog', (d) => d.accept());
@@ -309,6 +323,43 @@ test('End game now (host only)', async ({ browser }) => {
   expect(await adminGet(`rooms/${code}`)).toBeNull();
   expect(await adminGet(`roomIndex/${code}`)).toBeNull();
 
+  // --- a second room right away (rate limits cleared): round 1 must show ITS bars, not room 1's
+  await env.withSecurityRulesDisabled((ctx) => ctx.database(DBURL).ref('limits').remove());
+  for (const p of trio) await p.page.click('#btn-home');
+  await host.page.click('#btn-create');
+  await expect(host.page.locator('#screen-lobby')).toBeVisible();
+  const code2 = (await host.page.locator('#lobby-code').textContent()).trim();
+  expect(code2).not.toBe(code);
+  for (const p of [arun, bela]) {
+    await p.page.fill('#join-code', code2);
+    await p.page.click('#btn-join');
+    await expect(p.page.locator('#screen-wait')).toBeVisible({ timeout: 30000 });
+    await host.page.locator('#requests li', { hasText: p.label }).getByRole('button', { name: /Admit/ }).click();
+    await expect(p.page.locator('#screen-lobby')).toBeVisible();
+  }
+  await host.page.selectOption('#set-timer', '0');
+  await expect(arun.page.locator('#set-timer')).toHaveValue('0');
+  await host.page.click('#btn-start');
+  for (const p of trio) {                              // everyone picks D (room 1's round 1 was 2x A, 1x B)
+    await expect(p.page.locator('#options .opt[data-i="0"] .otext')).not.toHaveText('');
+    await p.page.click('#options .opt[data-i="3"]');
+    await p.page.click('#btn-lock');
+  }
+  for (const p of trio) {
+    await expect(p.page.locator('#r-outcome')).toHaveAttribute('data-reason', 'unanimous');
+    await expect(p.page.locator('#bars .bar-row[data-i="3"]')).toHaveAttribute('data-count', '3');
+    await expect(p.page.locator('#bars .bar-row[data-i="0"]')).toHaveAttribute('data-count', '0');
+  }
+  host.page.once('dialog', (d) => d.accept());
+  await host.page.click('#btn-end-r');
+  await expect(host.page.locator('#screen-final')).toBeVisible();
+  host.page.once('dialog', (d) => d.accept());
+  await host.page.click('#btn-close2');
+  for (const p of [arun, bela]) await expect(p.page.locator('#msg-text')).toHaveText('The room was closed, or you were removed.');
+
   expect(csp, 'CSP violations:\n' + csp.join('\n')).toEqual([]);
   for (const p of trio) await p.context.close();
+  await new Promise((r) => setTimeout(r, 2500));
+  expect(await adminGet(`rooms/${code}`), 'zombie room recreated by a disconnect write').toBeNull();
+  expect(await adminGet(`rooms/${code2}`), 'zombie room recreated by a disconnect write').toBeNull();
 });
