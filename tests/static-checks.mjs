@@ -62,6 +62,10 @@ check('App Check is initialised before auth/database', app.indexOf('initializeAp
 // Excluded: the build doc itself, this checker (it contains the pattern), and the
 // third-party Firebase bundle (the word appears there only as SDK field names).
 const PATTERN = /secret|private_key|BEGIN (RSA|PRIVATE)/;
+// These files only REFER to the GitHub secret / the key's field name (no value), so they are
+// held to the strict pattern: an actual PEM block or a filled-in "private_key": "..." still fails.
+const REFERENCE_ONLY = new Set(['scripts/rtdb-power.mjs', '.github/workflows/game-offline.yml', '.github/workflows/game-online.yml']);
+const STRICT = /BEGIN (RSA |EC )?PRIVATE KEY|"private_key"\s*:\s*"|-----BEGIN/;
 const EXCLUDE = new Set(['PSYCH_GAME_BUILD.md', 'tests/static-checks.mjs', 'public/vendor/firebase.bundle.js', 'package-lock.json']);
 const repoFiles = execSync('git ls-files --cached --others --exclude-standard', { cwd: root, encoding: 'utf8' })
   .split('\n').filter((f) => f && !EXCLUDE.has(f));
@@ -69,7 +73,7 @@ const secretHits = [];
 for (const f of repoFiles) {
   let text;
   try { text = readFileSync(join(root, f), 'utf8'); } catch { continue; }
-  text.split('\n').forEach((line, i) => { if (PATTERN.test(line)) secretHits.push(`${f}:${i + 1}`); });
+  text.split('\n').forEach((line, i) => { if ((REFERENCE_ONLY.has(f) ? STRICT : PATTERN).test(line)) secretHits.push(`${f}:${i + 1}`); });
 }
 check('No secrets in the repo (secret|private_key|BEGIN RSA/PRIVATE)', secretHits.length === 0, secretHits.join(', '));
 

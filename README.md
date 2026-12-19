@@ -70,3 +70,14 @@ The dev server only adds the local emulator origins to the CSP; the published `i
 
 ## Emergency stop
 Firebase Console → Realtime Database → Rules → replace with `{"rules": {".read": false, ".write": false}}` → Publish. Redeploy the real rules later with `firebase deploy --only database`. On Spark the worst case is the game pausing, never a bill.
+
+## Run it from GitHub (Actions tab)
+
+Two buttons: **Game offline** and **Game online** (Actions → pick one → Run workflow). Each first reads the
+database's current rules, changes them only if needed (offline = nobody can read or write; online = the real
+`database.rules.json`), then switches the website (a "game is offline" page, or the game itself).
+
+One-time setup: a Firebase service-account key stored as the repository secret `FIREBASE_SERVICE_ACCOUNT`
+(Settings → Secrets and variables → Actions). The key lives only there, never in the repo or in chat. The
+account needs the role "Firebase Realtime Database Admin" and nothing else. Pages must be enabled with
+Source: GitHub Actions. A push to `main` always publishes the game page again; it does not touch the database.
