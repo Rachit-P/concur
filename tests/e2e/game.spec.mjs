@@ -1,0 +1,222 @@
+// End-to-end: 4 browser contexts (+1 troll) against the emulators.
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertFails } from '@firebase/rules-unit-testing';
+
+const BANK = JSON.parse(readFileSync(new URL('../../seed/questions.json', import.meta.url), 'utf8'));
+const NAMES = ['Host', 'Asha', 'Bilal', 'Chitra'];
+// Forced outcomes: option index picked by [Host, Asha, Bilal, Chitra]
+const ROUNDS = [
+  { picks: [0, 0, 0, 1], reason: 'crowd' },     // 3-1: Host, Asha, Bilal score
+  { picks: [2, 2, 2, 2], reason: 'unanimous' }, // 4-0: nobody
+  { picks: [0, 0, 1, 1], reason: 'split' },     // 2-2: nobody
+  { picks: [3, 0, 1, 3], reason: 'crowd' },     // 2-1-1: Host, Chitra score
+];
+const EXPECTED = [
+  { Host: 1, Asha: 1, Bilal: 1, Chitra: 0 },
+  { Host: 1, Asha: 1, Bilal: 1, Chitra: 0 },
+  { Host: 1, Asha: 1, Bilal: 1, Chitra: 0 },
+  { Host: 2, Asha: 1, Bilal: 1, Chitra: 1 },
+];
+
+let env;
+const [EMU_HOST, EMU_PORT] = (process.env.FIREBASE_DATABASE_EMULATOR_HOST || '127.0.0.1:9000').split(':');
+// The browser app talks to the "<project>-default-rtdb" namespace (from databaseURL), so the
+// test must use exactly that namespace too (the testing library defaults to "<project>").
+const NS = 'concur-b5008-default-rtdb';
+const DBURL = `http://${EMU_HOST}:${EMU_PORT}/?ns=${NS}`;
+const RULES = readFileSync(new URL('../../database.rules.json', import.meta.url), 'utf8');
+const as = (uid) => env.authenticatedContext(uid).database(DBURL);
+test.beforeAll(async () => {
+  env = await initializeTestEnvironment({ projectId: 'concur-b5008', database: { host: EMU_HOST, port: Number(EMU_PORT), rules: RULES } });
+  // load the same rules into the browser's namespace and reset it
+  const put = await fetch(`http://${EMU_HOST}:${EMU_PORT}/.settings/rules.json?ns=${NS}`, { method: 'PUT', headers: { Authorization: 'Bearer owner' }, body: RULES });
+  expect(put.ok).toBe(true);
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.database(DBURL).ref('/').set(null);
+    await ctx.database(DBURL).ref('questionBank').set(BANK);
+  });
+});
+test.afterAll(async () => { await env?.cleanup(); });
+
+const adminGet = async (path) => {
+  let v;
+  await env.withSecurityRulesDisabled(async (ctx) => { v = (await ctx.database(DBURL).ref(path).once('value')).val(); });
+  return v;
+};
+
+async function newPlayer(browser, label, cspViolations) {
+  const context = await browser.newContext();
+  // Keep the test hermetic: no calls to real Google services (reCAPTCHA / App Check exchange).
+  await context.route(/^https:\/\/([a-z0-9-]+\.)*(google\.com|gstatic\.com|googleapis\.com|recaptcha\.net)\//, (r) => r.abort());
+  const page = await context.newPage();
+  page.on('console', (m) => {
+    if (/Content Security Policy|Refused to (load|connect|execute|apply|frame)/i.test(m.text())) cspViolations.push(`${label}: ${m.text()}`);
+  });
+  page.on('console', (m) => { if (/failed/.test(m.text()) && !/permission_denied|Failed to load|App Check/.test(m.text())) console.log(`[${label} console]`, m.text()); });
+  page.on('pageerror', (e) => console.log(`[${label} pageerror]`, e.message));
+  await page.goto('/');
+  await expect(page.locator('#screen-home')).toBeVisible();
+  return { page, context, label };
+}
+
+const uidOf = (page) => page.locator('body').getAttribute('data-uid');
+
+async function scoresOn(page) {
+  const rows = page.locator('#screen-results:not([hidden]) .score-row, #screen-final:not([hidden]) .score-row');
+  const out = {};
+  for (const r of await rows.all()) out[await r.getAttribute('data-name')] = Number(await r.getAttribute('data-score'));
+  return out;
+}
+
+test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP', async ({ browser }) => {
+  const csp = [];
+  const players = [];
+  for (const n of NAMES) players.push(await newPlayer(browser, n, csp));
+  const [host, asha, bilal, chitra] = players;
+  const troll = await newPlayer(browser, 'Troll', csp);
+
+  // --- host creates a PIN room
+  await host.page.fill('#name', 'Host');
+  await expect(host.page.locator('#use-pin')).toBeChecked();
+  await host.page.click('#btn-create');
+  await expect(host.page.locator('#screen-lobby')).toBeVisible();
+  const code = (await host.page.locator('#lobby-code').textContent()).trim();
+  await expect(host.page.locator('#lobby-pin')).toHaveText(/^[0-9]{4}$/);
+  const pin = (await host.page.locator('#lobby-pin').textContent()).trim();
+  expect(code).toMatch(/^[A-HJKMNP-Z]{5}$/);
+
+  // --- 3 players + a troll request to join (rooms accept one request every 3 s; the app retries)
+  for (const p of [asha, bilal, chitra, troll]) {
+    await p.page.fill('#name', p.label);
+    await p.page.fill('#join-code', code);
+    await p.page.fill('#join-pin', pin);
+  }
+  // A wrong PIN is refused
+  const wrong = await newPlayer(browser, 'Wrong', csp);
+  await wrong.page.fill('#name', 'Wrong');
+  await wrong.page.fill('#join-code', code);
+  await wrong.page.fill('#join-pin', pin === '0000' ? '1111' : '0000');
+  await wrong.page.click('#btn-join');
+
+  for (const p of [asha, bilal, chitra, troll]) {
+    await p.page.click('#btn-join');
+    await expect(p.page.locator('#screen-wait')).toBeVisible({ timeout: 30000 });
+  }
+  await expect(wrong.page.locator('#home-error')).toContainText('Could not join', { timeout: 30000 });
+  await wrong.context.close();
+
+  // Pending players cannot read the room
+  const ashaUid = await uidOf(asha.page);
+  await assertFails(as(ashaUid).ref(`rooms/${code}/players`).once('value'));
+  await assertFails(as(ashaUid).ref(`rooms/${code}/state`).once('value'));
+
+  // --- host bans the troll, admits the 3 friends
+  const req = (name) => host.page.locator('#requests li', { hasText: name });
+  await expect(req('Troll')).toBeVisible();
+  await req('Troll').getByRole('button', { name: /Ban/ }).click();
+  await expect(troll.page.locator('#screen-msg')).toBeVisible();
+  for (const p of [asha, bilal, chitra]) {
+    await req(p.label).getByRole('button', { name: /Admit/ }).click();
+    await expect(p.page.locator('#screen-lobby')).toBeVisible();
+  }
+  await expect(host.page.locator('#player-count')).toHaveText('(4/4)');
+
+  // --- banned troll can never request again (wait out the 10 s rate limit so only the ban applies)
+  await troll.page.waitForTimeout(10500);
+  await troll.page.click('#btn-home');
+  await troll.page.fill('#join-code', code);
+  await troll.page.fill('#join-pin', pin);
+  await troll.page.click('#btn-join');
+  await expect(troll.page.locator('#home-error')).toHaveText("You can't join this room.");
+  await assertFails(as(await uidOf(troll.page)).ref().update({
+    [`rooms/${code}/requests/${await uidOf(troll.page)}`]: { name: 'Troll', at: { '.sv': 'timestamp' }, pin },
+    [`rooms/${code}/meta/lastRequestAt`]: { '.sv': 'timestamp' },
+    [`limits/${await uidOf(troll.page)}/lastJoin`]: { '.sv': 'timestamp' },
+  }));
+  await troll.context.close();
+
+  // --- settings: 5 rounds, timer off; start
+  await host.page.selectOption('#set-rounds', '5');
+  await host.page.selectOption('#set-timer', '0');
+  await expect(asha.page.locator('#set-rounds')).toHaveValue('5');
+  await expect(asha.page.locator('#set-rounds')).toBeDisabled();
+  await host.page.click('#btn-start');
+
+  const uids = [];
+  for (const p of players) uids.push(await uidOf(p.page));
+  const slotsBefore = await adminGet(`rooms/${code}/slots`);
+  expect(Object.values(slotsBefore || {}).sort()).toEqual([...uids].sort()); // proves the test reads the app's database
+
+  for (let r = 0; r < ROUNDS.length; r++) {
+    const { picks, reason } = ROUNDS[r];
+    const rid = `1_${r + 1}`;
+    for (const p of players) {
+      await expect(p.page.locator('#screen-question')).toBeVisible();
+      await expect(p.page.locator('#q-round')).toHaveText(`Round ${r + 1} of 5`);
+      await expect(p.page.locator('#q-text')).not.toHaveText('…');
+      await expect(p.page.locator('#options .opt[data-i="3"] .otext')).not.toHaveText('');
+    }
+    // first three lock in
+    for (let i = 0; i < 3; i++) {
+      const pg = players[i].page;
+      await pg.click(`#options .opt[data-i="${picks[i]}"]`);
+      await pg.click('#btn-lock');
+      await expect(pg.locator('#btn-lock')).toHaveText('🔒 Locked in');
+    }
+    await expect(host.page.locator('#q-locked')).toHaveText('🔒 3 of 4 locked in');
+
+    // picks are hidden until the reveal, even from the host; no result UI anywhere
+    await assertFails(as(uids[0]).ref(`rooms/${code}/rounds/${rid}/picks/${uids[1]}`).once('value'));
+    await assertFails(as(uids[0]).ref(`rooms/${code}/rounds/${rid}/picks`).once('value'));
+    await assertFails(as(uids[3]).ref(`rooms/${code}/rounds/${rid}/picks`).once('value'));
+    for (const p of players) await expect(p.page.locator('#screen-results')).toBeHidden();
+
+    // a locked pick can't be changed: buttons are disabled and a direct overwrite is denied
+    await expect(asha.page.locator(`#options .opt[data-i="${(picks[1] + 1) % 4}"]`)).toBeDisabled();
+    await assertFails(as(uids[1]).ref().update({
+      [`rooms/${code}/rounds/${rid}/picks/${uids[1]}`]: { option: (picks[1] + 1) % 4, at: { '.sv': 'timestamp' } },
+      [`rooms/${code}/rounds/${rid}/locked/${uids[1]}`]: true,
+    }));
+
+    // last player locks in -> host auto-reveals
+    await players[3].page.click(`#options .opt[data-i="${picks[3]}"]`);
+    await players[3].page.click('#btn-lock');
+
+    for (const p of players) {
+      await expect(p.page.locator('#screen-results')).toBeVisible();
+      await expect(p.page.locator('#r-outcome')).toHaveAttribute('data-reason', reason);
+      await expect.poll(() => scoresOn(p.page), { message: `${p.label} scoreboard after round ${r + 1}` }).toEqual(EXPECTED[r]);
+    }
+    const stored = await adminGet(`rooms/${code}/rounds/${rid}/picks/${uids[1]}/option`);
+    expect(stored).toBe(picks[1]);
+
+    // after round 2: a refreshed player rejoins in the same seat
+    if (r === 1) {
+      await bilal.page.reload();
+      await expect(bilal.page.locator('#screen-results')).toBeVisible();
+      expect(await uidOf(bilal.page)).toBe(uids[2]);
+      await expect.poll(() => scoresOn(bilal.page)).toEqual(EXPECTED[r]);
+      expect(await adminGet(`rooms/${code}/slots`)).toEqual(slotsBefore);
+    }
+    await host.page.click('#btn-next');
+  }
+
+  // round 5 starts; finish quickly with everyone picking and check the final screen renders on all devices
+  for (const p of players) await expect(p.page.locator('#q-round')).toHaveText('Round 5 of 5');
+  for (const p of players) {
+    await expect(p.page.locator('#options .opt[data-i="0"] .otext')).not.toHaveText('');
+    await p.page.click('#options .opt[data-i="0"]');
+    await p.page.click('#btn-lock');
+  }
+  for (const p of players) await expect(p.page.locator('#r-outcome')).toHaveAttribute('data-reason', 'unanimous');
+  await host.page.click('#btn-next');
+  for (const p of players) {
+    await expect(p.page.locator('#screen-final')).toBeVisible();
+    await expect.poll(() => scoresOn(p.page)).toEqual(EXPECTED[3]);
+  }
+  await expect(host.page.locator('#podium .step-1 .pname')).toHaveText('Host');
+
+  expect(csp, 'CSP violations:\n' + csp.join('\n')).toEqual([]);
+  for (const p of players) await p.context.close();
+});

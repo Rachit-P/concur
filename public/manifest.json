@@ -1,0 +1,11 @@
+{
+  "name": "Concur",
+  "short_name": "Concur",
+  "description": "Think like the crowd: a party game for 4.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#7c3aed",
+  "theme_color": "#6d28d9",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

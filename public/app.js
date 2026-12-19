@@ -1,0 +1,862 @@
+// Concur v1: game client. The browser is never trusted: every rule is enforced in
+// database.rules.json. This file only mirrors those rules in the UI.
+// All database values are rendered with textContent only.
+import {
+  initializeApp, initializeAppCheck, ReCaptchaV3Provider, ReCaptchaEnterpriseProvider,
+  initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, signInAnonymously, onAuthStateChanged, connectAuthEmulator,
+  getDatabase, ref, get, update, onValue, onDisconnect, serverTimestamp,
+  query, orderByValue, limitToFirst, connectDatabaseEmulator, goOnline,
+} from './vendor/firebase.bundle.js';
+import { firebaseConfig, recaptchaSiteKey, recaptchaType } from './firebase-config.js';
+import { scoreRound, scoreboard } from './scoring.js';
+
+// ---------- constants ----------
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+const DAY = 86400000;
+const NAME_RE = /^[A-Za-z0-9 ._\u0900-\u097F-]+$/;
+const BLOCK_SUBSTR = ['fuck', 'shit', 'bitch', 'bastard', 'asshole', 'cunt', 'slut', 'whore', 'nigg',
+  'chutiya', 'chutia', 'madarchod', 'behenchod', 'bhenchod', 'bhosdi', 'gandu', 'randi', 'harami', 'lauda', 'lavda', 'bsdk'];
+const BLOCK_WORDS = ['mc', 'bc', 'dick', 'fag', 'rape', 'sex', 'porn', 'cock', 'tits'];
+const NOBODY = 'NOBODY';
+const STORE_KEY = 'concur.session';
+
+// ---------- Firebase init (App Check first, before auth or database) ----------
+const IS_LOCAL = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+const app = initializeApp(firebaseConfig);
+if (IS_LOCAL) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+initializeAppCheck(app, {
+  provider: recaptchaType === 'enterprise'
+    ? new ReCaptchaEnterpriseProvider(recaptchaSiteKey)
+    : new ReCaptchaV3Provider(recaptchaSiteKey),
+  isTokenAutoRefreshEnabled: true,
+});
+const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+const db = getDatabase(app);
+if (IS_LOCAL) {
+  connectAuthEmulator(auth, `http://${location.hostname}:9099`, { disableWarnings: true });
+  connectDatabaseEmulator(db, location.hostname, 9000);
+}
+
+// ---------- tiny DOM helpers (textContent only) ----------
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const clear = (node) => { while (node.firstChild) node.removeChild(node.firstChild); };
+const show = (node, on = true) => { node.hidden = !on; };
+const SCREENS = ['home', 'wait', 'lobby', 'question', 'results', 'final', 'msg'];
+function screen(name) {
+  show($('loading'), false);
+  for (const s of SCREENS) show($('screen-' + s), s === name);
+  document.body.dataset.screen = name;
+}
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  show(t);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => show(t, false), 3500);
+}
+function homeError(msg) {
+  const e = $('home-error');
+  e.textContent = msg || '';
+  show(e, !!msg);
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- helpers ----------
+function randomInt(n) {
+  // unbiased random integer in [0, n)
+  const max = Math.floor(0x100000000 / n) * n;
+  const buf = new Uint32Array(1);
+  do crypto.getRandomValues(buf); while (buf[0] >= max);
+  return buf[0] % n;
+}
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+const newCode = () => Array.from({ length: 5 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+const newPin = () => String(randomInt(10000)).padStart(4, '0');
+
+export function cleanName(raw) {
+  const name = String(raw || '').trim().replace(/\s+/g, ' ');
+  if (name.length < 1 || name.length > 20) return { ok: false, error: 'Name must be 1–20 characters.' };
+  if (!NAME_RE.test(name)) return { ok: false, error: 'Use letters, numbers, spaces and . _ - only.' };
+  const low = name.toLowerCase();
+  const squashed = low.replace(/[^a-z\u0900-\u097F]/g, '');
+  const words = low.split(/[^a-z]+/);
+  if (BLOCK_SUBSTR.some((w) => squashed.includes(w)) || BLOCK_WORDS.some((w) => words.includes(w))) {
+    return { ok: false, error: 'Please pick a friendlier name.' };
+  }
+  return { ok: true, name };
+}
+
+let serverOffset = 0;
+const serverNow = () => Date.now() + serverOffset;
+onValue(ref(db, '.info/serverTimeOffset'), (s) => { serverOffset = s.val() || 0; });
+
+const loadSession = () => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || null; } catch { return null; } };
+const saveSession = (s) => localStorage.setItem(STORE_KEY, JSON.stringify(s));
+const clearSession = () => localStorage.removeItem(STORE_KEY);
+
+// ---------- app state ----------
+let me = null;               // uid
+let code = null;             // current room code
+let myPin = null;            // host only
+let unsubs = [];             // active listeners
+let waitUnsub = null;
+const S = {
+  meta: null, slots: {}, players: {}, presence: {}, state: null, requests: {}, used: {},
+  question: null, locked: {}, myPick: null, picks: {}, // current round
+  finished: new Map(),       // rid -> {uid: option}
+};
+let bank = null;             // question bank cache
+let selected = null;         // option index selected (not yet locked)
+let revealing = false;
+let lastCelebrated = null;
+
+const rid = (game, round) => `${game}_${round}`;
+const isHost = () => S.meta && S.meta.hostUid === me;
+const slotUids = () => ['0', '1', '2', '3'].map((k) => S.slots[k]).filter(Boolean);
+const nameOf = (uid) => (uid === NOBODY ? 'Nobody, honestly' : (S.players[uid] && S.players[uid].name) || 'Someone');
+const isOnline = (uid) => !!(S.presence[uid] && S.presence[uid].online);
+
+function unsubscribeAll() {
+  for (const u of unsubs) u();
+  unsubs = [];
+}
+function listen(path, cb, onErr) {
+  const u = onValue(ref(db, path), (s) => cb(s.val()), (err) => onErr && onErr(err));
+  unsubs.push(u);
+  return u;
+}
+
+// ---------- boot ----------
+onAuthStateChanged(auth, (user) => {
+  if (!user) return;
+  if (me === user.uid) return;
+  me = user.uid;
+  document.body.dataset.uid = me;
+  boot();
+});
+signInAnonymously(auth).catch((e) => {
+  show($('loading'), false);
+  screen('home');
+  homeError('Could not sign in (' + (e.code || 'error') + '). Check your connection and reload.');
+});
+
+async function boot() {
+  const params = new URLSearchParams(location.search);
+  const linkCode = (params.get('room') || '').toUpperCase();
+  const sess = loadSession();
+  if (sess && sess.name) $('name').value = sess.name;
+  if (linkCode && /^[A-HJKMNP-Z]{5}$/.test(linkCode)) $('join-code').value = linkCode;
+  if (sess && sess.room) {
+    if (await tryEnterRoom(sess.room)) return;
+    if (await tryResumeWaiting(sess.room)) return;
+    $('join-code').value = $('join-code').value || sess.room;
+  }
+  screen('home');
+}
+
+async function tryEnterRoom(c) {
+  try {
+    const slots = (await get(ref(db, `rooms/${c}/slots`))).val() || {};
+    if (!Object.values(slots).includes(me)) return false;
+    enterRoom(c);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function tryResumeWaiting(c) {
+  try {
+    const req = (await get(ref(db, `rooms/${c}/requests/${me}`))).val();
+    if (!req) return false;
+    waitForApproval(c);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ---------- create ----------
+async function cleanupOldRooms() {
+  try {
+    const snap = await get(query(ref(db, 'roomIndex'), orderByValue(), limitToFirst(20)));
+    const cutoff = serverNow() - DAY;
+    const tasks = [];
+    snap.forEach((child) => {
+      if (typeof child.val() === 'number' && child.val() < cutoff) {
+        const k = child.key;
+        tasks.push(update(ref(db), { [`rooms/${k}`]: null, [`roomIndex/${k}`]: null, [`roomSecrets/${k}`]: null }).catch(() => {}));
+      }
+    });
+    await Promise.all(tasks);
+  } catch { /* best effort */ }
+}
+
+async function createGame() {
+  homeError('');
+  const n = cleanName($('name').value);
+  if (!n.ok) return homeError(n.error);
+  $('name').value = n.name;
+  const btn = $('btn-create');
+  btn.disabled = true;
+  try {
+    const last = (await get(ref(db, `limits/${me}/lastRoom`)).catch(() => null))?.val();
+    if (typeof last === 'number' && serverNow() - last < 120000) {
+      const wait = Math.ceil((120000 - (serverNow() - last)) / 1000);
+      return homeError(`You just created a room. Try again in ${wait} s.`);
+    }
+    await cleanupOldRooms();
+    const usePin = $('use-pin').checked;
+    const pin = usePin ? newPin() : null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const c = newCode();
+      const u = {
+        [`rooms/${c}/meta`]: {
+          hostUid: me, createdAt: serverTimestamp(), hasPin: usePin, status: 'lobby',
+          deck: 'mixed', totalRounds: 10, timer: 20,
+        },
+        [`rooms/${c}/slots/0`]: me,
+        [`rooms/${c}/players/${me}`]: { name: n.name, joinedAt: serverTimestamp() },
+        [`rooms/${c}/state`]: { phase: 'lobby', round: 0, game: 1 },
+        [`roomIndex/${c}`]: serverTimestamp(),
+        [`limits/${me}/lastRoom`]: serverTimestamp(),
+      };
+      if (usePin) u[`roomSecrets/${c}`] = { pin };
+      try {
+        await update(ref(db), u);
+        myPin = pin;
+        saveSession({ room: c, name: n.name });
+        enterRoom(c);
+        return;
+      } catch {
+        // probably the code is taken: try another
+      }
+    }
+    homeError('Could not create a room right now. Please try again in a minute.');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---------- join ----------
+async function joinGame() {
+  homeError('');
+  const n = cleanName($('name').value);
+  if (!n.ok) return homeError(n.error);
+  $('name').value = n.name;
+  const c = $('join-code').value.trim().toUpperCase();
+  if (!/^[A-HJKMNP-Z]{5}$/.test(c)) return homeError('Room codes are 5 letters.');
+  const pin = $('join-pin').value.trim();
+  if (pin && !/^[0-9]{4}$/.test(pin)) return homeError('The PIN is 4 digits.');
+  const btn = $('btn-join');
+  btn.disabled = true;
+  try {
+    if (await tryEnterRoom(c)) { saveSession({ room: c, name: n.name }); return; }
+    if (await tryResumeWaiting(c)) { saveSession({ room: c, name: n.name }); return; }
+    const req = { name: n.name, at: serverTimestamp() };
+    if (pin) req.pin = pin;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await update(ref(db), {
+          [`rooms/${c}/requests/${me}`]: req,
+          [`rooms/${c}/meta/lastRequestAt`]: serverTimestamp(),
+          [`limits/${me}/lastJoin`]: serverTimestamp(),
+        });
+        saveSession({ room: c, name: n.name });
+        waitForApproval(c);
+        return;
+      } catch {
+        const banned = (await get(ref(db, `rooms/${c}/banned/${me}`)).catch(() => null))?.val();
+        if (banned) return homeError("You can't join this room.");
+        const last = (await get(ref(db, `limits/${me}/lastJoin`)).catch(() => null))?.val();
+        if (typeof last === 'number' && serverNow() - last < 10000) {
+          return homeError('Please wait 10 seconds between join requests.');
+        }
+        // Another player may have just requested (rooms accept one request every 3 s).
+        if (attempt < 2) await sleep(3200 + randomInt(800));
+      }
+    }
+    homeError('Could not join. Check the code and PIN, or the game may have already started.');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function waitForApproval(c) {
+  code = c;
+  $('wait-code').textContent = c;
+  screen('wait');
+  if (waitUnsub) waitUnsub();
+  waitUnsub = onValue(ref(db, `rooms/${c}/requests/${me}`), async (s) => {
+    if (s.exists() || !waitUnsub) return;
+    waitUnsub(); waitUnsub = null;
+    if (await tryEnterRoom(c)) return;
+    const banned = (await get(ref(db, `rooms/${c}/banned/${me}`)).catch(() => null))?.val();
+    clearSession();
+    showMsg(banned ? 'The host removed you from this room.' : 'The host did not let you in this time.');
+  }, () => { clearSession(); showMsg('This room is no longer available.'); });
+}
+
+async function cancelWait() {
+  if (waitUnsub) { waitUnsub(); waitUnsub = null; }
+  if (code) await update(ref(db), { [`rooms/${code}/requests/${me}`]: null }).catch(() => {});
+  clearSession();
+  code = null;
+  screen('home');
+}
+
+function showMsg(text) {
+  unsubscribeAll();
+  $('msg-text').textContent = text;
+  screen('msg');
+}
+
+// ---------- in the room ----------
+function enterRoom(c) {
+  code = c;
+  unsubscribeAll();
+  Object.assign(S, { meta: null, slots: {}, players: {}, presence: {}, state: null, requests: {}, used: {},
+    question: null, locked: {}, myPick: null, picks: {} });
+  S.finished = new Map();
+  const url = new URL(location.href);
+  if (url.searchParams.get('room') !== c) { url.searchParams.set('room', c); history.replaceState(null, '', url); }
+  const kicked = () => { clearSession(); showMsg('You are no longer in this room.'); };
+  listen(`rooms/${c}/meta`, (v) => {
+    const wasHost = isHost();
+    S.meta = v;
+    if (isHost() && !wasHost) hostSubscriptions();
+    render();
+  }, kicked);
+  listen(`rooms/${c}/slots`, (v) => {
+    S.slots = v || {};
+    if (S.meta && !slotUids().includes(me)) return kicked();
+    render();
+  }, kicked);
+  listen(`rooms/${c}/players`, (v) => { S.players = v || {}; render(); });
+  listen(`rooms/${c}/presence`, (v) => { S.presence = v || {}; render(); });
+  listen(`rooms/${c}/state`, (v) => { onState(v); });
+  setupPresence();
+  loadBank();
+}
+
+function hostSubscriptions() {
+  listen(`rooms/${code}/requests`, (v) => { S.requests = v || {}; render(); });
+  listen(`rooms/${code}/used`, (v) => { S.used = v || {}; });
+  if (!myPin && S.meta && S.meta.hasPin) {
+    get(ref(db, `roomSecrets/${code}/pin`)).then((s) => { myPin = s.val(); render(); }).catch(() => {});
+  }
+}
+
+let presenceUnsub = null;
+function setupPresence() {
+  if (presenceUnsub) presenceUnsub();
+  const myPresence = ref(db, `rooms/${code}/presence/${me}`);
+  presenceUnsub = onValue(ref(db, '.info/connected'), async (s) => {
+    if (s.val() !== true || !code) return;
+    try {
+      await onDisconnect(myPresence).set({ online: false, lastSeen: serverTimestamp() });
+      await update(ref(db), { [`rooms/${code}/presence/${me}`]: { online: true, lastSeen: serverTimestamp() } });
+    } catch { /* not a member (yet) */ }
+  });
+  unsubs.push(() => { if (presenceUnsub) { presenceUnsub(); presenceUnsub = null; } });
+}
+
+async function loadBank() {
+  if (bank) return;
+  try { bank = (await get(ref(db, 'questionBank'))).val() || { about: {}, opinion: {} }; render(); }
+  catch (e) { console.warn('bank load failed', e); toast('Could not load questions.'); }
+}
+
+// round-level listeners (re-created whenever the round changes)
+let roundUnsubs = [];
+let roundKey = null;
+function onState(v) {
+  const prev = S.state;
+  S.state = v;
+  if (!v) return render();
+  const key = rid(v.game, v.round);
+  if (key !== roundKey) {
+    for (const u of roundUnsubs) u();
+    roundUnsubs = [];
+    roundKey = key;
+    selected = null;
+    S.question = null; S.locked = {}; S.myPick = null; S.picks = {};
+    if (v.round > 0) {
+      const base = `rooms/${code}/rounds/${key}`;
+      roundUnsubs.push(onValue(ref(db, base + '/question'), (s) => { S.question = s.val(); render(); }));
+      roundUnsubs.push(onValue(ref(db, base + '/locked'), (s) => { S.locked = s.val() || {}; render(); hostTick(); }));
+      roundUnsubs.push(onValue(ref(db, `${base}/picks/${me}`), (s) => { S.myPick = s.val(); render(); }));
+    }
+  }
+  if (!prev || prev.game !== v.game) S.finished = new Map();
+  if (v.phase === 'results' || v.phase === 'final') revealing = false;
+  refreshFinished().then(render);
+  render();
+}
+
+// Fetch revealed picks of every finished round of the current game (immutable once revealed).
+async function refreshFinished() {
+  const st = S.state;
+  if (!st || !code) return;
+  const done = st.phase === 'results' || st.phase === 'final' ? st.round : st.round - 1;
+  const jobs = [];
+  for (let r = 1; r <= done; r++) {
+    const k = rid(st.game, r);
+    if (S.finished.has(k)) continue;
+    jobs.push(get(ref(db, `rooms/${code}/rounds/${k}/picks`)).then((s) => {
+      const picks = {};
+      s.forEach((c) => { const o = c.val() && c.val().option; if (Number.isInteger(o)) picks[c.key] = o; });
+      S.finished.set(k, picks);
+    }).catch(() => {}));
+  }
+  await Promise.all(jobs);
+}
+
+function totals() {
+  const st = S.state;
+  const rounds = [];
+  if (st) for (const [k, picks] of S.finished) if (k.startsWith(st.game + '_')) rounds.push({ picks });
+  return scoreboard(rounds, slotUids());
+}
+
+// ---------- rendering ----------
+function render() {
+  if (!code || !S.meta || !S.state) return;
+  const phase = S.state.phase;
+  renderBanner();
+  if (phase === 'lobby') renderLobby();
+  else if (phase === 'question') renderQuestion();
+  else if (phase === 'results') renderResults();
+  else if (phase === 'final') renderFinal();
+}
+
+function renderBanner() {
+  const host = S.meta.hostUid;
+  const p = S.presence[host];
+  const off = host !== me && p && !p.online && serverNow() - (p.lastSeen || 0) > 60000;
+  const b = $('banner');
+  b.textContent = off ? 'Host disconnected. Waiting for them to come back…' : '';
+  show(b, !!off);
+}
+
+function renderLobby() {
+  screen('lobby');
+  const host = isHost();
+  $('lobby-code').textContent = code;
+  show($('lobby-pin-wrap'), host && !!myPin);
+  $('lobby-pin').textContent = myPin || '';
+  // players
+  const list = $('players');
+  clear(list);
+  const uids = slotUids();
+  $('player-count').textContent = `(${uids.length}/4)`;
+  for (const uid of uids) {
+    const li = el('li', 'player' + (isOnline(uid) ? '' : ' offline'));
+    li.dataset.uid = uid;
+    li.append(el('span', 'pname', nameOf(uid)));
+    if (uid === S.meta.hostUid) li.append(el('span', 'tag', 'host'));
+    if (uid === me) li.append(el('span', 'tag you', 'you'));
+    if (host && uid !== me) {
+      const b = el('button', 'btn mini danger', 'Remove');
+      b.type = 'button';
+      b.addEventListener('click', () => removePlayer(uid));
+      li.append(b);
+    }
+    list.append(li);
+  }
+  // requests (host only)
+  const reqs = Object.entries(S.requests || {});
+  show($('requests-card'), host && reqs.length > 0);
+  const rl = $('requests');
+  clear(rl);
+  if (host) for (const [uid, r] of reqs) {
+    const li = el('li', 'request');
+    li.dataset.uid = uid;
+    li.append(el('span', 'pname', (r && r.name) || '?'));
+    const mk = (label, cls, fn) => { const b = el('button', 'btn mini ' + cls, label); b.type = 'button'; b.addEventListener('click', fn); return b; };
+    const full = uids.length >= 4;
+    const admitBtn = mk('✅ Admit', 'ok', () => admit(uid, r.name));
+    admitBtn.disabled = full;
+    li.append(admitBtn, mk('❌ Reject', 'warn', () => reject(uid)), mk('🚫 Ban', 'danger', () => ban(uid)));
+    rl.append(li);
+  }
+  // settings
+  for (const [id, key] of [['set-deck', 'deck'], ['set-rounds', 'totalRounds'], ['set-timer', 'timer']]) {
+    const s = $(id);
+    s.disabled = !host;
+    if (document.activeElement !== s) s.value = String(S.meta[key]);
+  }
+  show($('btn-start'), host);
+  $('btn-start').disabled = !(uids.length >= 3 && uids.length <= 4);
+  $('btn-start').textContent = uids.length >= 3 ? 'Start game' : `Need ${3 - uids.length} more player${uids.length === 2 ? '' : 's'}`;
+  show($('lobby-wait'), !host);
+}
+
+function optionLabel(q, i) {
+  if (!q) return '';
+  const v = q.options && q.options[i];
+  return q.type === 'about' ? nameOf(v) : String(v ?? '');
+}
+function questionText(q) {
+  if (!q || !bank) return '…';
+  const item = bank[q.type] && bank[q.type][q.qid];
+  return item ? item.q : '…';
+}
+
+let timerInterval = null;
+function renderQuestion() {
+  screen('question');
+  const st = S.state, q = S.question;
+  $('q-round').textContent = `Round ${st.round} of ${S.meta.totalRounds}`;
+  $('q-kind').textContent = q ? (q.type === 'about' ? "Who's most likely…" : 'Opinion') : '';
+  $('q-text').textContent = questionText(q);
+  const lockedPick = S.myPick && Number.isInteger(S.myPick.option) ? S.myPick.option : null;
+  const lockedIn = lockedPick !== null || !!S.locked[me];
+  document.querySelectorAll('#options .opt').forEach((b) => {
+    const i = Number(b.dataset.i);
+    b.querySelector('.otext').textContent = optionLabel(q, i);
+    b.disabled = !q || lockedIn;
+    b.classList.toggle('selected', lockedIn ? lockedPick === i : selected === i);
+  });
+  const lb = $('btn-lock');
+  lb.disabled = !q || lockedIn || selected === null;
+  lb.textContent = lockedIn ? '🔒 Locked in' : 'Lock in';
+  const nLocked = slotUids().filter((u) => S.locked[u]).length;
+  $('q-locked').textContent = `🔒 ${nLocked} of ${slotUids().length} locked in`;
+  show($('btn-force'), isHost());
+  $('btn-force').disabled = nLocked < 2 || revealing;
+  // timer
+  const hasTimer = S.meta.timer > 0 && typeof st.deadline === 'number';
+  show($('q-timer'), hasTimer);
+  clearInterval(timerInterval);
+  if (hasTimer || isHost()) {
+    const tick = () => {
+      if (hasTimer) {
+        const left = Math.max(0, Math.ceil((st.deadline - serverNow()) / 1000));
+        $('q-timer').textContent = `⏱ ${left}s`;
+        $('q-timer').classList.toggle('urgent', left <= 5);
+      }
+      hostTick();
+    };
+    tick();
+    timerInterval = setInterval(tick, 500);
+  }
+}
+
+// Host: move to results when every approved online player has locked in, or the timer ran out.
+function hostTick() {
+  if (!isHost() || !S.state || S.state.phase !== 'question' || revealing || !S.question) return;
+  const uids = slotUids();
+  const online = uids.filter((u) => isOnline(u) || u === me);
+  const allLocked = online.length > 0 && online.every((u) => S.locked[u]);
+  const timeUp = S.meta.timer > 0 && typeof S.state.deadline === 'number' && serverNow() > S.state.deadline + 1500;
+  if (allLocked || timeUp) reveal();
+}
+
+async function reveal() {
+  if (revealing) return;
+  revealing = true;
+  try { await update(ref(db), { [`rooms/${code}/state/phase`]: 'results' }); }
+  catch { revealing = false; toast('Could not reveal. Retrying…'); }
+}
+
+function outcomeText(res, q) {
+  switch (res.reason) {
+    case 'too_few': return '🤷 Not enough picks. No points.';
+    case 'unanimous': return '🐑 Total hive mind! No points.';
+    case 'split': return '🤝 Split crowd! No points.';
+    default: return `🎯 Crowd pick: ${optionLabel(q, res.winningOption)}`;
+  }
+}
+
+function renderScores(list, tot) {
+  clear(list);
+  const rows = slotUids().map((u) => [u, tot[u] || 0]).sort((a, b) => b[1] - a[1] || nameOf(a[0]).localeCompare(nameOf(b[0])));
+  for (const [uid, score] of rows) {
+    const li = el('li', 'score-row' + (isOnline(uid) ? '' : ' offline') + (uid === me ? ' me' : ''));
+    li.dataset.uid = uid;
+    li.dataset.name = nameOf(uid);
+    li.dataset.score = String(score);
+    li.append(el('span', 'pname', nameOf(uid)), el('span', 'pts', String(score)));
+    list.append(li);
+  }
+  return rows;
+}
+
+function renderResults() {
+  clearInterval(timerInterval);
+  screen('results');
+  const st = S.state, q = S.question;
+  const k = rid(st.game, st.round);
+  $('r-round').textContent = `Round ${st.round} of ${S.meta.totalRounds}`;
+  $('r-text').textContent = questionText(q);
+  const picks = S.finished.get(k);
+  const bars = $('bars');
+  if (!picks || !q) {
+    $('r-outcome').textContent = 'Revealing…';
+    clear(bars);
+    show($('btn-next'), false);
+    return;
+  }
+  const res = scoreRound(picks);
+  $('r-outcome').textContent = outcomeText(res, q);
+  $('r-outcome').dataset.reason = res.reason;
+  const total = Object.keys(picks).length || 1;
+  if (bars.dataset.rid !== k) {
+    clear(bars);
+    bars.dataset.rid = k;
+    for (let i = 0; i < 4; i++) {
+      const row = el('div', `bar-row opt-${'abcd'[i]}` + (res.winningOption === i ? ' win' : ''));
+      row.dataset.i = String(i);
+      row.dataset.count = String(res.counts[i]);
+      const head = el('div', 'bar-head');
+      head.append(el('span', 'letter', 'ABCD'[i]), el('span', 'otext', optionLabel(q, i)), el('span', 'count', String(res.counts[i])));
+      const track = el('div', 'bar-track');
+      const fill = el('div', 'bar-fill');
+      track.append(fill);
+      const who = el('div', 'who', Object.entries(picks).filter(([, o]) => o === i).map(([u]) => nameOf(u)).join(', '));
+      row.append(head, track, who);
+      bars.append(row);
+      requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = `${(res.counts[i] / total) * 100}%`; }));
+    }
+    if (res.winners.includes(me) && lastCelebrated !== k) { lastCelebrated = k; confetti(); }
+  }
+  renderScores($('r-scores'), totals());
+  const host = isHost();
+  show($('btn-next'), host);
+  $('btn-next').textContent = st.round >= S.meta.totalRounds ? 'See final results' : 'Next round';
+  show($('r-wait'), !host);
+}
+
+function renderFinal() {
+  clearInterval(timerInterval);
+  screen('final');
+  const rows = renderScores($('f-scores'), totals());
+  const pod = $('podium');
+  clear(pod);
+  const medals = ['🥇', '🥈', '🥉'];
+  const order = [1, 0, 2];
+  for (const idx of order) {
+    if (!rows[idx]) continue;
+    const [uid, score] = rows[idx];
+    const step = el('div', `step step-${idx + 1}`);
+    step.append(el('span', 'medal', medals[idx]), el('span', 'pname', nameOf(uid)), el('span', 'pts', `${score} pt${score === 1 ? '' : 's'}`));
+    pod.append(step);
+  }
+  const k = 'final_' + S.state.game;
+  if (rows[0] && rows[0][0] === me && rows[0][1] > 0 && lastCelebrated !== k) { lastCelebrated = k; confetti(); }
+  show($('btn-again'), isHost());
+  show($('f-wait'), !isHost());
+}
+
+// ---------- host actions ----------
+async function admit(uid, name) {
+  const free = ['1', '2', '3'].find((k) => !S.slots[k]);
+  if (!free) return toast('The room is full (4 players).');
+  try {
+    await update(ref(db), {
+      [`rooms/${code}/slots/${free}`]: uid,
+      [`rooms/${code}/players/${uid}`]: { name, joinedAt: serverTimestamp() },
+      [`rooms/${code}/requests/${uid}`]: null,
+    });
+  } catch { toast('Could not admit that player.'); }
+}
+async function reject(uid) {
+  await update(ref(db), { [`rooms/${code}/requests/${uid}`]: null }).catch(() => toast('Could not reject.'));
+}
+async function ban(uid) {
+  await update(ref(db), { [`rooms/${code}/requests/${uid}`]: null, [`rooms/${code}/banned/${uid}`]: true })
+    .catch(() => toast('Could not ban.'));
+}
+async function removePlayer(uid) {
+  const slot = Object.keys(S.slots).find((k) => S.slots[k] === uid);
+  if (!slot || slot === '0') return;
+  await update(ref(db), {
+    [`rooms/${code}/slots/${slot}`]: null,
+    [`rooms/${code}/players/${uid}`]: null,
+    [`rooms/${code}/banned/${uid}`]: true,
+  }).catch(() => toast('Players can only be removed in the lobby.'));
+}
+async function saveSetting(key, value) {
+  if (!isHost()) return;
+  await update(ref(db), { [`rooms/${code}/meta/${key}`]: value }).catch(() => toast('Could not save setting.'));
+}
+
+function pickQuestion() {
+  const deck = S.meta.deck;
+  const type = deck === 'mixed' ? (randomInt(2) ? 'about' : 'opinion') : deck;
+  let ids = Object.keys((bank && bank[type]) || {});
+  const fresh = ids.filter((id) => !S.used[id]);
+  return { type, qid: (fresh.length ? fresh : ids)[randomInt((fresh.length ? fresh : ids).length)], needReset: !fresh.length };
+}
+
+async function startRound(round, extra = {}) {
+  if (!bank) await loadBank();
+  const { type, qid, needReset } = pickQuestion();
+  const item = qid && bank[type][qid];
+  if (!item) throw new Error('question bank unavailable');
+  let options;
+  if (type === 'opinion') options = shuffle(item.o);
+  else {
+    const uids = shuffle(slotUids()).slice(0, 4);
+    options = uids.length === 4 ? uids : shuffle([...uids, NOBODY]).slice(0, 4);
+  }
+  const game = S.state.game;
+  const st = { phase: 'question', round, game };
+  if (S.meta.timer > 0) st.deadline = Math.round(serverNow()) + S.meta.timer * 1000;
+  const u = {
+    ...extra,
+    [`rooms/${code}/state`]: st,
+    [`rooms/${code}/rounds/${rid(game, round)}/question`]: { qid, type, options, at: serverTimestamp() },
+    [`rooms/${code}/used/${qid}`]: true,
+  };
+  if (needReset) for (const id of Object.keys(S.used)) if (id !== qid) u[`rooms/${code}/used/${id}`] = null;
+  await update(ref(db), u);
+}
+
+async function startGame() {
+  const n = slotUids().length;
+  if (n < 3 || n > 4) return toast('You need 3 or 4 players.');
+  const btn = $('btn-start');
+  btn.disabled = true;
+  const extra = { [`rooms/${code}/meta/status`]: 'playing' };
+  for (const uid of Object.keys(S.requests || {})) extra[`rooms/${code}/requests/${uid}`] = null;
+  try { await startRound(1, extra); } catch (e) { console.warn('start failed', e); toast('Could not start the game.'); btn.disabled = false; }
+}
+
+async function nextRound() {
+  const st = S.state;
+  $('btn-next').disabled = true;
+  try {
+    if (st.round >= S.meta.totalRounds) {
+      await update(ref(db), { [`rooms/${code}/state/phase`]: 'final', [`rooms/${code}/meta/status`]: 'ended' });
+    } else {
+      await startRound(st.round + 1);
+    }
+  } catch (e) { console.warn('next round failed', e); toast('Could not continue. Try again.'); }
+  finally { $('btn-next').disabled = false; }
+}
+
+async function playAgain() {
+  try {
+    await update(ref(db), {
+      [`rooms/${code}/state`]: { phase: 'lobby', round: 0, game: S.state.game + 1 },
+      [`rooms/${code}/meta/status`]: 'lobby',
+    });
+  } catch { toast('Could not restart.'); }
+}
+
+// ---------- player actions ----------
+async function lockIn() {
+  if (selected === null || !S.question || S.state.phase !== 'question') return;
+  const k = rid(S.state.game, S.state.round);
+  $('btn-lock').disabled = true;
+  try {
+    // One single, permanent write: pick + locked flag together.
+    await update(ref(db), {
+      [`rooms/${code}/rounds/${k}/picks/${me}`]: { option: selected, at: serverTimestamp() },
+      [`rooms/${code}/rounds/${k}/locked/${me}`]: true,
+    });
+  } catch {
+    toast('Too late, or already locked in.');
+  }
+}
+
+async function leaveRoom() {
+  unsubscribeAll();
+  for (const u of roundUnsubs) u();
+  roundUnsubs = []; roundKey = null;
+  if (code && me) await update(ref(db), { [`rooms/${code}/presence/${me}`]: { online: false, lastSeen: serverTimestamp() } }).catch(() => {});
+  clearSession();
+  code = null;
+  const url = new URL(location.href);
+  url.searchParams.delete('room');
+  history.replaceState(null, '', url);
+  screen('home');
+}
+
+async function share() {
+  const url = new URL(location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('room', code);
+  const text = `Join my Concur game! Room ${code}`;
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Concur', text, url: url.toString() }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url.toString()); toast('Link copied!'); }
+  catch { toast(url.toString()); }
+}
+
+// ---------- confetti (self-written, no libraries) ----------
+function confetti() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const c = $('confetti');
+  const ctx = c.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  c.width = innerWidth * dpr; c.height = innerHeight * dpr;
+  ctx.scale(dpr, dpr);
+  const colors = ['#f43f5e', '#f59e0b', '#10b981', '#3b82f6', '#a855f7', '#facc15'];
+  const parts = Array.from({ length: 140 }, () => ({
+    x: innerWidth / 2 + (Math.random() - 0.5) * 80, y: innerHeight * 0.35,
+    vx: (Math.random() - 0.5) * 12, vy: -Math.random() * 13 - 4,
+    r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,
+    w: 6 + Math.random() * 6, h: 4 + Math.random() * 4, color: colors[randomInt(colors.length)],
+  }));
+  c.classList.add('on');
+  const start = performance.now();
+  const frame = (t) => {
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    for (const p of parts) {
+      p.vy += 0.35; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r);
+      ctx.fillStyle = p.color; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore();
+    }
+    if (t - start < 2600) requestAnimationFrame(frame);
+    else { ctx.clearRect(0, 0, innerWidth, innerHeight); c.classList.remove('on'); }
+  };
+  requestAnimationFrame(frame);
+}
+
+// ---------- wire up ----------
+$('btn-create').addEventListener('click', createGame);
+$('btn-join').addEventListener('click', joinGame);
+$('btn-cancel-wait').addEventListener('click', cancelWait);
+$('btn-share').addEventListener('click', share);
+$('btn-start').addEventListener('click', startGame);
+$('btn-lock').addEventListener('click', lockIn);
+$('btn-force').addEventListener('click', () => {
+  if (slotUids().filter((u) => S.locked[u]).length >= 2) reveal();
+});
+$('btn-next').addEventListener('click', nextRound);
+$('btn-again').addEventListener('click', playAgain);
+$('btn-leave').addEventListener('click', leaveRoom);
+$('btn-leave2').addEventListener('click', leaveRoom);
+$('btn-home').addEventListener('click', () => { code = null; screen('home'); });
+$('set-deck').addEventListener('change', (e) => saveSetting('deck', e.target.value));
+$('set-rounds').addEventListener('change', (e) => saveSetting('totalRounds', Number(e.target.value)));
+$('set-timer').addEventListener('change', (e) => saveSetting('timer', Number(e.target.value)));
+$('join-code').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); });
+$('join-pin').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/[^0-9]/g, ''); });
+document.querySelectorAll('#options .opt').forEach((b) => b.addEventListener('click', () => {
+  if (b.disabled) return;
+  selected = Number(b.dataset.i);
+  render();
+}));
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !me) return;
+  goOnline(db);
+  if (code && S.meta) { roundKey = null; for (const u of roundUnsubs) u(); roundUnsubs = []; enterRoom(code); }
+});
+setInterval(() => { if (code && S.meta) renderBanner(); }, 5000);

@@ -1,0 +1,768 @@
+{
+  "about": {
+    "a001": {
+      "q": "Who's most likely to reply 'on my way' while still in bed?"
+    },
+    "a002": {
+      "q": "Who's most likely to forward a 'Good Morning' flower image to the family group?"
+    },
+    "a003": {
+      "q": "Who's most likely to start a '5-minute' episode and finish the whole season?"
+    },
+    "a004": {
+      "q": "Who's most likely to argue with the umpire while watching cricket on TV?"
+    },
+    "a005": {
+      "q": "Who's most likely to order biryani at 2 AM?"
+    },
+    "a006": {
+      "q": "Who's most likely to leave a WhatsApp group dramatically and get re-added next day?"
+    },
+    "a007": {
+      "q": "Who's most likely to mute the office group and miss an important meeting?"
+    },
+    "a008": {
+      "q": "Who's most likely to cry during a Karan Johar movie?"
+    },
+    "a009": {
+      "q": "Who's most likely to know every dialogue of 3 Idiots?"
+    },
+    "a010": {
+      "q": "Who's most likely to fall asleep in the first 10 minutes of a movie?"
+    },
+    "a011": {
+      "q": "Who's most likely to bargain with an auto driver for 10 minutes?"
+    },
+    "a012": {
+      "q": "Who's most likely to bring home-cooked food to share at the office?"
+    },
+    "a013": {
+      "q": "Who's most likely to send a voice note longer than 3 minutes?"
+    },
+    "a014": {
+      "q": "Who's most likely to reply a week late with 'just saw this'?"
+    },
+    "a015": {
+      "q": "Who's most likely to plan the group trip with a colour-coded Excel sheet?"
+    },
+    "a016": {
+      "q": "Who's most likely to reply 'hahaha' to everything?"
+    },
+    "a017": {
+      "q": "Who's most likely to get lost even with Google Maps on?"
+    },
+    "a018": {
+      "q": "Who's most likely to eat the last samosa without asking?"
+    },
+    "a019": {
+      "q": "Who's most likely to turn any conversation into a cricket debate?"
+    },
+    "a020": {
+      "q": "Who's most likely to grab the mic at a wedding sangeet?"
+    },
+    "a021": {
+      "q": "Who's most likely to pitch a startup idea at the chai tapri?"
+    },
+    "a022": {
+      "q": "Who's most likely to forget a birthday but remember every IPL score?"
+    },
+    "a023": {
+      "q": "Who's most likely to take 200 photos of the same sunset?"
+    },
+    "a024": {
+      "q": "Who's most likely to say 'I'll wake up at 5 AM from tomorrow'?"
+    },
+    "a025": {
+      "q": "Who's most likely to survive an entire exam week on Maggi?"
+    },
+    "a026": {
+      "q": "Who's most likely to binge a whole K-drama in one weekend?"
+    },
+    "a027": {
+      "q": "Who's most likely to have 47 tabs open in Chrome right now?"
+    },
+    "a028": {
+      "q": "Who's most likely to dance non-stop at a baraat?"
+    },
+    "a029": {
+      "q": "Who's most likely to be the group's unofficial agony aunt?"
+    },
+    "a030": {
+      "q": "Who's most likely to become a reels creator overnight?"
+    },
+    "a031": {
+      "q": "Who's most likely to laugh at their own joke before finishing it?"
+    },
+    "a032": {
+      "q": "Who's most likely to call instead of texting, every single time?"
+    },
+    "a033": {
+      "q": "Who's most likely to show up an hour late to their own party?"
+    },
+    "a034": {
+      "q": "Who's most likely to remember everyone's chai order?"
+    },
+    "a035": {
+      "q": "Who's most likely to spoil a movie ending by accident?"
+    },
+    "a036": {
+      "q": "Who's most likely to reply with just 'K'?"
+    },
+    "a037": {
+      "q": "Who's most likely to use 15 emojis in a single message?"
+    },
+    "a038": {
+      "q": "Who's most likely to win an antakshari battle single-handedly?"
+    },
+    "a039": {
+      "q": "Who's most likely to finish an exam early and walk out confidently?"
+    },
+    "a040": {
+      "q": "Who's most likely to scream during a horror movie and blame the sound?"
+    },
+    "a041": {
+      "q": "Who's most likely to plan a Goa trip that never happens?"
+    },
+    "a042": {
+      "q": "Who's most likely to believe a fake WhatsApp forward?"
+    },
+    "a043": {
+      "q": "Who's most likely to be the family's 24x7 tech support?"
+    },
+    "a044": {
+      "q": "Who's most likely to out-bargain everyone at a street market?"
+    },
+    "a045": {
+      "q": "Who's most likely to keep a houseplant alive for years?"
+    },
+    "a046": {
+      "q": "Who's most likely to snooze 10 alarms in a row?"
+    },
+    "a047": {
+      "q": "Who's most likely to bring up an embarrassing school story at a reunion?"
+    },
+    "a048": {
+      "q": "Who's most likely to hog the music on a road trip?"
+    },
+    "a049": {
+      "q": "Who's most likely to make a PowerPoint to decide where to eat?"
+    },
+    "a050": {
+      "q": "Who's most likely to complain about the weather in every season?"
+    },
+    "a051": {
+      "q": "Who's most likely to order 'less spicy' and still need three glasses of water?"
+    },
+    "a052": {
+      "q": "Who's most likely to eat pani puri until the vendor runs out?"
+    },
+    "a053": {
+      "q": "Who's most likely to talk to pets in a baby voice?"
+    },
+    "a054": {
+      "q": "Who's most likely to cancel plans at the very last minute?"
+    },
+    "a055": {
+      "q": "Who's most likely to be awake at 3 AM sending memes?"
+    },
+    "a056": {
+      "q": "Who's most likely to quote motivational LinkedIn posts?"
+    },
+    "a057": {
+      "q": "Who's most likely to lose their phone inside their own bag?"
+    },
+    "a058": {
+      "q": "Who's most likely to make chai for everyone without being asked?"
+    },
+    "a059": {
+      "q": "Who's most likely to end up on a TV quiz show?"
+    },
+    "a060": {
+      "q": "Who's most likely to clap when the plane lands?"
+    },
+    "a061": {
+      "q": "Who's most likely to cheer the loudest at a gully cricket match?"
+    },
+    "a062": {
+      "q": "Who's most likely to learn a full Bollywood dance routine from YouTube?"
+    },
+    "a063": {
+      "q": "Who's most likely to forget why they walked into a room?"
+    },
+    "a064": {
+      "q": "Who's most likely to hit reply-all on a company-wide email by mistake?"
+    },
+    "a065": {
+      "q": "Who's most likely to know the lyrics of every 90s Bollywood song?"
+    }
+  },
+  "opinion": {
+    "o001": {
+      "q": "Best chai-time snack?",
+      "o": [
+        "Parle-G",
+        "Samosa",
+        "Bread pakora",
+        "Rusk"
+      ]
+    },
+    "o002": {
+      "q": "Best street food?",
+      "o": [
+        "Pani puri",
+        "Vada pav",
+        "Momos",
+        "Chole bhature"
+      ]
+    },
+    "o003": {
+      "q": "Best biryani style?",
+      "o": [
+        "Hyderabadi",
+        "Lucknowi",
+        "Kolkata",
+        "Malabar"
+      ]
+    },
+    "o004": {
+      "q": "Ultimate comfort food?",
+      "o": [
+        "Rajma chawal",
+        "Maggi",
+        "Khichdi",
+        "Dal chawal"
+      ]
+    },
+    "o005": {
+      "q": "Best Diwali sweet?",
+      "o": [
+        "Kaju katli",
+        "Gulab jamun",
+        "Rasgulla",
+        "Jalebi"
+      ]
+    },
+    "o006": {
+      "q": "Best time for chai?",
+      "o": [
+        "Early morning",
+        "Evening",
+        "Midnight",
+        "Every hour"
+      ]
+    },
+    "o007": {
+      "q": "Best cricket format?",
+      "o": [
+        "Test",
+        "ODI",
+        "T20",
+        "Gully cricket"
+      ]
+    },
+    "o008": {
+      "q": "Best place to watch an IPL match?",
+      "o": [
+        "Stadium",
+        "Home with family",
+        "A friend's flat",
+        "Dhaba big screen"
+      ]
+    },
+    "o009": {
+      "q": "Best hill station?",
+      "o": [
+        "Manali",
+        "Shimla",
+        "Munnar",
+        "Darjeeling"
+      ]
+    },
+    "o010": {
+      "q": "Best Goa beach?",
+      "o": [
+        "Baga",
+        "Palolem",
+        "Anjuna",
+        "Calangute"
+      ]
+    },
+    "o011": {
+      "q": "Best WhatsApp reaction?",
+      "o": [
+        "😂",
+        "❤️",
+        "👍",
+        "🙏"
+      ]
+    },
+    "o012": {
+      "q": "Most useful app on your phone?",
+      "o": [
+        "Google Maps",
+        "UPI app",
+        "WhatsApp",
+        "Food delivery"
+      ]
+    },
+    "o013": {
+      "q": "Best way to go from Delhi to Mumbai?",
+      "o": [
+        "Flight",
+        "Rajdhani Express",
+        "Road trip",
+        "Vande Bharat"
+      ]
+    },
+    "o014": {
+      "q": "Best monsoon snack?",
+      "o": [
+        "Pakoras",
+        "Bhutta",
+        "Maggi",
+        "Samosa"
+      ]
+    },
+    "o015": {
+      "q": "Best Bollywood decade?",
+      "o": [
+        "70s",
+        "90s",
+        "2000s",
+        "2010s"
+      ]
+    },
+    "o016": {
+      "q": "Best movie to rewatch?",
+      "o": [
+        "3 Idiots",
+        "DDLJ",
+        "Zindagi Na Milegi Dobara",
+        "Hera Pheri"
+      ]
+    },
+    "o017": {
+      "q": "Best season of the year?",
+      "o": [
+        "Winter",
+        "Monsoon",
+        "Spring",
+        "Summer"
+      ]
+    },
+    "o018": {
+      "q": "Best way to spend a Sunday?",
+      "o": [
+        "Sleep till noon",
+        "Big brunch",
+        "Movie marathon",
+        "Short trip"
+      ]
+    },
+    "o019": {
+      "q": "Best breakfast?",
+      "o": [
+        "Poha",
+        "Idli-dosa",
+        "Aloo paratha",
+        "Bread omelette"
+      ]
+    },
+    "o020": {
+      "q": "Best paratha stuffing?",
+      "o": [
+        "Aloo",
+        "Gobi",
+        "Paneer",
+        "Mooli"
+      ]
+    },
+    "o021": {
+      "q": "Best ice cream flavour?",
+      "o": [
+        "Chocolate",
+        "Butterscotch",
+        "Mango",
+        "Vanilla"
+      ]
+    },
+    "o022": {
+      "q": "Best summer drink?",
+      "o": [
+        "Nimbu pani",
+        "Cold drink",
+        "Lassi",
+        "Cold coffee"
+      ]
+    },
+    "o023": {
+      "q": "Best 10-minute meal?",
+      "o": [
+        "Maggi",
+        "Sandwich",
+        "Poha",
+        "Egg bhurji"
+      ]
+    },
+    "o024": {
+      "q": "Best college canteen item?",
+      "o": [
+        "Samosa",
+        "Cold coffee",
+        "Veg puff",
+        "Maggi"
+      ]
+    },
+    "o025": {
+      "q": "Best superpower?",
+      "o": [
+        "Teleportation",
+        "Invisibility",
+        "Reading minds",
+        "Pausing time"
+      ]
+    },
+    "o026": {
+      "q": "Best cure for Monday blues?",
+      "o": [
+        "Strong coffee",
+        "Good music",
+        "Office gossip",
+        "Long lunch break"
+      ]
+    },
+    "o027": {
+      "q": "Best pizza topping?",
+      "o": [
+        "Paneer tikka",
+        "Sweet corn",
+        "Chicken tikka",
+        "Extra cheese"
+      ]
+    },
+    "o028": {
+      "q": "Best mango?",
+      "o": [
+        "Alphonso",
+        "Langra",
+        "Dasheri",
+        "Kesar"
+      ]
+    },
+    "o029": {
+      "q": "Best road trip snack?",
+      "o": [
+        "Chips",
+        "Kurkure",
+        "Bhujia",
+        "Sandwiches"
+      ]
+    },
+    "o030": {
+      "q": "Best wedding food counter?",
+      "o": [
+        "Chaat",
+        "Paneer tikka",
+        "Biryani",
+        "Desserts"
+      ]
+    },
+    "o031": {
+      "q": "Best part of an Indian wedding?",
+      "o": [
+        "Sangeet",
+        "Baraat",
+        "Mehendi",
+        "Buffet"
+      ]
+    },
+    "o032": {
+      "q": "Best cricket shot?",
+      "o": [
+        "Cover drive",
+        "Helicopter shot",
+        "Pull shot",
+        "Scoop"
+      ]
+    },
+    "o033": {
+      "q": "Best way to celebrate a win?",
+      "o": [
+        "Party",
+        "Treat at a dhaba",
+        "Dance",
+        "Group selfie"
+      ]
+    },
+    "o034": {
+      "q": "Best board game?",
+      "o": [
+        "Ludo",
+        "Carrom",
+        "Monopoly",
+        "Chess"
+      ]
+    },
+    "o035": {
+      "q": "Best childhood game?",
+      "o": [
+        "Hide and seek",
+        "Lagori",
+        "Gully cricket",
+        "Pakdam pakdai"
+      ]
+    },
+    "o036": {
+      "q": "Best snack on a train?",
+      "o": [
+        "Chai",
+        "Samosa",
+        "Cutlet",
+        "Veg biryani"
+      ]
+    },
+    "o037": {
+      "q": "Best metro city to live in?",
+      "o": [
+        "Mumbai",
+        "Bengaluru",
+        "Delhi",
+        "Kolkata"
+      ]
+    },
+    "o038": {
+      "q": "Best weekend getaway?",
+      "o": [
+        "Mountains",
+        "Beach",
+        "Heritage town",
+        "Staycation"
+      ]
+    },
+    "o039": {
+      "q": "Most annoying texting habit?",
+      "o": [
+        "Voice notes",
+        "Long paragraphs",
+        "One-word replies",
+        "Only memes"
+      ]
+    },
+    "o040": {
+      "q": "Most annoying office thing?",
+      "o": [
+        "Reply-all emails",
+        "Meetings that could be emails",
+        "Printer jams",
+        "Surprise calls"
+      ]
+    },
+    "o041": {
+      "q": "Best excuse for being late?",
+      "o": [
+        "Traffic",
+        "Alarm didn't ring",
+        "Cab cancelled",
+        "'Almost there'"
+      ]
+    },
+    "o042": {
+      "q": "Best OTT genre?",
+      "o": [
+        "Crime thriller",
+        "Comedy",
+        "Reality show",
+        "Documentary"
+      ]
+    },
+    "o043": {
+      "q": "Best dosa?",
+      "o": [
+        "Masala dosa",
+        "Mysore masala",
+        "Ghee roast",
+        "Rava dosa"
+      ]
+    },
+    "o044": {
+      "q": "Best chutney?",
+      "o": [
+        "Coconut",
+        "Mint",
+        "Tamarind",
+        "Tomato"
+      ]
+    },
+    "o045": {
+      "q": "Best Indian bread?",
+      "o": [
+        "Naan",
+        "Roti",
+        "Kulcha",
+        "Bhatura"
+      ]
+    },
+    "o046": {
+      "q": "Best dal?",
+      "o": [
+        "Dal makhani",
+        "Dal tadka",
+        "Sambar",
+        "Chana dal"
+      ]
+    },
+    "o047": {
+      "q": "Best paneer dish?",
+      "o": [
+        "Butter paneer",
+        "Paneer tikka",
+        "Palak paneer",
+        "Kadai paneer"
+      ]
+    },
+    "o048": {
+      "q": "Best kind of chai?",
+      "o": [
+        "Masala chai",
+        "Adrak chai",
+        "Elaichi chai",
+        "Cutting chai"
+      ]
+    },
+    "o049": {
+      "q": "Best coffee?",
+      "o": [
+        "Filter coffee",
+        "Cold coffee",
+        "Cappuccino",
+        "Instant coffee"
+      ]
+    },
+    "o050": {
+      "q": "Best way to beat the summer heat?",
+      "o": [
+        "AC on full",
+        "Desert cooler",
+        "Nimbu pani",
+        "Hill trip"
+      ]
+    },
+    "o051": {
+      "q": "Best rainy-day plan?",
+      "o": [
+        "Long drive",
+        "Chai and pakoras",
+        "Sleep",
+        "Dance in the rain"
+      ]
+    },
+    "o052": {
+      "q": "Best seat in class?",
+      "o": [
+        "Front bench",
+        "Last bench",
+        "Window seat",
+        "Middle row"
+      ]
+    },
+    "o053": {
+      "q": "Best Indian sport after cricket?",
+      "o": [
+        "Kabaddi",
+        "Football",
+        "Badminton",
+        "Hockey"
+      ]
+    },
+    "o054": {
+      "q": "Best kind of Bollywood song?",
+      "o": [
+        "Party anthem",
+        "Sufi song",
+        "Road trip song",
+        "Sad song"
+      ]
+    },
+    "o055": {
+      "q": "Best birthday gift for a friend?",
+      "o": [
+        "Food",
+        "Clothes",
+        "Gadget",
+        "An experience"
+      ]
+    },
+    "o056": {
+      "q": "Best way to wake up?",
+      "o": [
+        "Alarm",
+        "Mom's call",
+        "Sunlight",
+        "Smell of chai"
+      ]
+    },
+    "o057": {
+      "q": "Best pet?",
+      "o": [
+        "Dog",
+        "Cat",
+        "Fish",
+        "Parrot"
+      ]
+    },
+    "o058": {
+      "q": "Best weekend bedtime?",
+      "o": [
+        "10 PM",
+        "Midnight",
+        "2 AM",
+        "Sunrise"
+      ]
+    },
+    "o059": {
+      "q": "Best time to visit Goa?",
+      "o": [
+        "December",
+        "Monsoon",
+        "Off-season",
+        "New Year's Eve"
+      ]
+    },
+    "o060": {
+      "q": "Best fried snack?",
+      "o": [
+        "Samosa",
+        "Kachori",
+        "Pakora",
+        "Vada"
+      ]
+    },
+    "o061": {
+      "q": "Best chaat?",
+      "o": [
+        "Papdi chaat",
+        "Aloo tikki",
+        "Bhel puri",
+        "Dahi puri"
+      ]
+    },
+    "o062": {
+      "q": "Best kulfi flavour?",
+      "o": [
+        "Malai",
+        "Pista",
+        "Kesar",
+        "Mango"
+      ]
+    },
+    "o063": {
+      "q": "Best kind of holiday?",
+      "o": [
+        "Beach",
+        "Mountains",
+        "Abroad",
+        "At home"
+      ]
+    }
+  }
+}

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://*.firebasedatabase.app; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.firebasedatabase.app wss://*.firebasedatabase.app https://*.googleapis.com https://content-firebaseappcheck.googleapis.com; frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#6d28d9">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Concur">
+  <title>Concur</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+  <div id="banner" class="banner" role="status" hidden></div>
+  <div id="toast" class="toast" role="alert" hidden></div>
+
+  <main id="app">
+    <header class="brand">
+      <h1>Concur<span class="dot">.</span></h1>
+      <p class="tagline">Think like the crowd.</p>
+    </header>
+
+    <p id="loading" class="card center">Connecting…</p>
+
+    <!-- HOME -->
+    <section id="screen-home" class="screen" hidden>
+      <div class="card">
+        <label for="name">Your name</label>
+        <input id="name" type="text" maxlength="20" autocomplete="nickname" autocapitalize="words" placeholder="e.g. Priya">
+        <p class="hint">Letters, numbers, spaces, . _ - (max 20)</p>
+      </div>
+      <div class="card">
+        <h2>Host a game</h2>
+        <label class="check"><input id="use-pin" type="checkbox" checked> Protect the room with a 4-digit PIN</label>
+        <button id="btn-create" class="btn primary" type="button">Create game</button>
+      </div>
+      <div class="card">
+        <h2>Join a game</h2>
+        <label for="join-code">Room code</label>
+        <input id="join-code" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE">
+        <label for="join-pin">PIN (if the host gave you one)</label>
+        <input id="join-pin" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1234">
+        <button id="btn-join" class="btn secondary" type="button">Join game</button>
+      </div>
+      <p id="home-error" class="error" hidden></p>
+    </section>
+
+    <!-- WAITING FOR APPROVAL -->
+    <section id="screen-wait" class="screen" hidden>
+      <div class="card center">
+        <div class="spinner" aria-hidden="true"></div>
+        <h2>Waiting for the host to let you in…</h2>
+        <p>Room <strong id="wait-code"></strong></p>
+        <button id="btn-cancel-wait" class="btn ghost" type="button">Cancel</button>
+      </div>
+    </section>
+
+    <!-- LOBBY -->
+    <section id="screen-lobby" class="screen" hidden>
+      <div class="card center">
+        <p class="label">Room code</p>
+        <p id="lobby-code" class="code"></p>
+        <p id="lobby-pin-wrap" class="pin" hidden>PIN <strong id="lobby-pin"></strong></p>
+        <button id="btn-share" class="btn secondary" type="button">Share invite link</button>
+        <p class="hint">The PIN is never put in the link. Send it separately.</p>
+      </div>
+      <div id="requests-card" class="card" hidden>
+        <h2>Join requests</h2>
+        <ul id="requests" class="list"></ul>
+      </div>
+      <div class="card">
+        <h2>Players <span id="player-count" class="muted"></span></h2>
+        <ul id="players" class="list"></ul>
+      </div>
+      <div class="card">
+        <h2>Settings</h2>
+        <label for="set-deck">Deck</label>
+        <select id="set-deck">
+          <option value="mixed">Mixed</option>
+          <option value="about">About Us</option>
+          <option value="opinion">Opinions</option>
+        </select>
+        <label for="set-rounds">Rounds</label>
+        <select id="set-rounds">
+          <option value="5">5</option>
+          <option value="10">10</option>
+          <option value="15">15</option>
+        </select>
+        <label for="set-timer">Pick timer</label>
+        <select id="set-timer">
+          <option value="20">20 s</option>
+          <option value="30">30 s</option>
+          <option value="0">Off</option>
+        </select>
+      </div>
+      <button id="btn-start" class="btn primary big" type="button" hidden>Start game</button>
+      <p id="lobby-wait" class="center muted">Waiting for the host to start…</p>
+      <button id="btn-leave" class="btn ghost" type="button">Leave room</button>
+    </section>
+
+    <!-- QUESTION -->
+    <section id="screen-question" class="screen" hidden>
+      <div class="topline">
+        <span id="q-round" class="pill"></span>
+        <span id="q-timer" class="pill timer" hidden></span>
+      </div>
+      <div class="card question-card">
+        <p id="q-kind" class="label"></p>
+        <h2 id="q-text" class="question"></h2>
+      </div>
+      <div id="options" class="options">
+        <button class="opt opt-a" type="button" data-i="0"><span class="letter">A</span><span class="otext"></span></button>
+        <button class="opt opt-b" type="button" data-i="1"><span class="letter">B</span><span class="otext"></span></button>
+        <button class="opt opt-c" type="button" data-i="2"><span class="letter">C</span><span class="otext"></span></button>
+        <button class="opt opt-d" type="button" data-i="3"><span class="letter">D</span><span class="otext"></span></button>
+      </div>
+      <button id="btn-lock" class="btn primary big" type="button" disabled>Lock in</button>
+      <p id="q-locked" class="center locked"></p>
+      <button id="btn-force" class="btn ghost" type="button" hidden>Force reveal</button>
+    </section>
+
+    <!-- RESULTS -->
+    <section id="screen-results" class="screen" hidden>
+      <div class="topline"><span id="r-round" class="pill"></span></div>
+      <div class="card question-card">
+        <h2 id="r-text" class="question"></h2>
+      </div>
+      <p id="r-outcome" class="outcome"></p>
+      <div id="bars" class="bars"></div>
+      <div class="card">
+        <h2>Scoreboard</h2>
+        <ol id="r-scores" class="scores"></ol>
+      </div>
+      <button id="btn-next" class="btn primary big" type="button" hidden>Next round</button>
+      <p id="r-wait" class="center muted">Waiting for the host…</p>
+    </section>
+
+    <!-- FINAL -->
+    <section id="screen-final" class="screen" hidden>
+      <h2 class="center">Final results</h2>
+      <div id="podium" class="podium"></div>
+      <div class="card">
+        <ol id="f-scores" class="scores"></ol>
+      </div>
+      <button id="btn-again" class="btn primary big" type="button" hidden>Play again</button>
+      <p id="f-wait" class="center muted">Waiting for the host…</p>
+      <button id="btn-leave2" class="btn ghost" type="button">Leave room</button>
+    </section>
+
+    <!-- REMOVED / ENDED -->
+    <section id="screen-msg" class="screen" hidden>
+      <div class="card center">
+        <h2 id="msg-text"></h2>
+        <button id="btn-home" class="btn secondary" type="button">Back to home</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

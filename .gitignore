@@ -1,0 +1,7 @@
+node_modules/
+firebase-debug.log
+database-debug.log
+*-debug.log
+test-results/
+playwright-report/
+.DS_Store

@@ -1,0 +1,351 @@
+// Generates database.rules.json. Rules have no functions, so shared conditions
+// are built here as strings and inlined. Run: node rules/build-rules.mjs
+import { writeFileSync } from 'node:fs';
+
+const DAY = 86400000;
+const R = "root.child('rooms/' + $code)";               // pre-write room
+const up = (n) => 'newData' + '.parent()'.repeat(n);     // newData ancestor
+const and = (...xs) => xs.map((x) => `(${x})`).join(' && ');
+const or = (...xs) => xs.map((x) => `(${x})`).join(' || ');
+const oneOf = (expr, vals) => or(...vals.map((v) => `${expr} === ${JSON.stringify(v)}`));
+const SLOTS = ['0', '1', '2', '3'];
+
+const signedIn = 'auth != null';
+const notExpired = `${R}.child('meta/createdAt').val() > now - ${DAY}`;
+const expired = `${R}.child('meta/createdAt').val() < now - ${DAY}`;
+const isMember = or(...SLOTS.map((s) => `${R}.child('slots/${s}').val() === auth.uid`));
+const isHost = `${R}.child('meta/hostUid').val() === auth.uid`;
+const roomMissing = `!${R}.exists()`;
+const lobby = `${R}.child('meta/status').val() === 'lobby'`;
+const phase = `${R}.child('state/phase').val()`;
+const currentRid = `${R}.child('state/game').val() + '_' + ${R}.child('state/round').val()`;
+const memberRead = and(signedIn, isMember, notExpired);
+const hostAlive = and(signedIn, isHost, notExpired);
+// newData-relative room at a given depth below rooms/$code
+const nRoom = (d) => up(d);
+const nRoot = (d) => up(d + 2);
+// creation: the same multi-path update creates meta with hostUid === me
+const creating = (d) => and(signedIn, roomMissing, `${nRoom(d)}.child('meta/hostUid').val() === auth.uid`);
+const nameOk = "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20 && newData.val().matches(/^[A-Za-z0-9 ._\u0900-\u097F-]+$/)";
+const isNow = 'newData.isNumber() && newData.val() === now';
+const intIn = (lo, hi) => `newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= ${lo} && newData.val() <= ${hi}`;
+const NO = { '.validate': false };
+const obj = (o) => ({ ...o, $other: NO });
+
+// ---------- rooms/$code/meta ----------
+const metaCreate = and(
+  signedIn,
+  roomMissing,
+  "$code.matches(/^[A-HJKMNP-Z]{5}$/)",
+  "newData.child('hostUid').val() === auth.uid",
+  "newData.child('createdAt').val() === now",
+  "newData.child('status').val() === 'lobby'",
+  "newData.parent().child('slots/0').val() === auth.uid",
+  `${nRoot(1)}.child('limits/' + auth.uid + '/lastRoom').val() === now`,
+  or(`!root.child('limits/' + auth.uid + '/lastRoom').exists()`, `root.child('limits/' + auth.uid + '/lastRoom').val() < now - 120000`)
+);
+const metaHostUpdate = and(
+  hostAlive,
+  "newData.child('hostUid').val() === data.child('hostUid').val()",
+  "newData.child('createdAt').val() === data.child('createdAt').val()",
+  "newData.child('hasPin').val() === data.child('hasPin').val()",
+  "newData.child('lastRequestAt').val() === data.child('lastRequestAt').val()"
+);
+const meta = obj({
+  '.read': memberRead,
+  '.write': or(metaCreate, metaHostUpdate),
+  '.validate': "newData.hasChildren(['hostUid', 'createdAt', 'hasPin', 'status', 'deck', 'totalRounds', 'timer'])",
+  hostUid: { '.validate': 'newData.isString()' },
+  createdAt: { '.validate': 'newData.isNumber()' },
+  hasPin: {
+    '.validate': and('newData.isBoolean()', or('newData.val() === false', `${nRoot(2)}.child('roomSecrets/' + $code + '/pin').exists()`)),
+  },
+  status: { '.validate': oneOf('newData.val()', ['lobby', 'playing', 'ended']) },
+  deck: { '.validate': oneOf('newData.val()', ['about', 'opinion', 'mixed']) },
+  totalRounds: { '.validate': oneOf('newData.val()', [5, 10, 15]) },
+  timer: { '.validate': oneOf('newData.val()', [0, 20, 30]) },
+  lastRequestAt: {
+    // Any requester may set ONLY this field, to now, together with creating their own request.
+    '.write': and(
+      signedIn,
+      notExpired,
+      'newData.val() === now',
+      or('!data.exists()', 'data.val() < now - 3000'),
+      `!${R}.child('requests/' + auth.uid).exists()`,
+      `${up(2)}.child('requests/' + auth.uid).exists()`
+    ),
+    '.validate': 'newData.isNumber()',
+  },
+});
+
+// ---------- slots ----------
+const slotUnique = and(...SLOTS.map((s) => `$slot === '${s}' || newData.parent().child('${s}').val() !== newData.val()`));
+const slotAdmit = and(
+  hostAlive,
+  lobby,
+  '$slot.matches(/^[1-3]$/)',
+  '!data.exists()',
+  'newData.isString()',
+  `${R}.child('requests/' + newData.val()).exists()`,
+  `!${up(2)}.child('requests/' + newData.val()).exists()`,
+  `${up(2)}.child('players/' + newData.val() + '/name').val() === ${R}.child('requests/' + newData.val() + '/name').val()`,
+  slotUnique
+);
+const slotRemove = and(
+  hostAlive,
+  lobby,
+  '$slot.matches(/^[1-3]$/)',
+  'data.exists()',
+  '!newData.exists()',
+  `${up(2)}.child('banned/' + data.val()).val() === true`,
+  `!${up(2)}.child('players/' + data.val()).exists()`
+);
+const slotCreate = and(creating(2), "$slot === '0'", 'newData.val() === auth.uid');
+const slots = {
+  '.read': memberRead,
+  $slot: {
+    '.write': or(slotCreate, slotAdmit, slotRemove),
+    '.validate': "$slot.matches(/^[0-3]$/) && newData.isString()",
+  },
+};
+
+// ---------- players ----------
+const inNewSlot = (uidExpr, d) => or(...['1', '2', '3'].map((s) => `${nRoom(d)}.child('slots/${s}').val() === ${uidExpr}`));
+const inAnyNewSlot = (uidExpr, d) => or(...SLOTS.map((s) => `${nRoom(d)}.child('slots/${s}').val() === ${uidExpr}`));
+const players = {
+  '.read': memberRead,
+  $uid: obj({
+    '.write': or(
+      and(creating(2), '$uid === auth.uid'),
+      and(
+        hostAlive,
+        lobby,
+        '!data.exists()',
+        `${R}.child('requests/' + $uid).exists()`,
+        `newData.child('name').val() === ${R}.child('requests/' + $uid + '/name').val()`,
+        `!${up(2)}.child('requests/' + $uid).exists()`,
+        inNewSlot('$uid', 2)
+      ),
+      and(
+        hostAlive,
+        lobby,
+        '$uid !== auth.uid',
+        '!newData.exists()',
+        `${up(2)}.child('banned/' + $uid).val() === true`,
+        `!(${inAnyNewSlot('$uid', 2)})`
+      )
+    ),
+    '.validate': "newData.hasChildren(['name', 'joinedAt'])",
+    name: { '.validate': nameOk },
+    joinedAt: { '.validate': isNow },
+  }),
+};
+
+// ---------- presence ----------
+const presence = {
+  '.read': memberRead,
+  $uid: obj({
+    '.write': and(signedIn, '$uid === auth.uid', isMember, notExpired),
+    '.validate': "newData.hasChildren(['online', 'lastSeen'])",
+    online: { '.validate': 'newData.isBoolean()' },
+    lastSeen: { '.validate': isNow },
+  }),
+};
+
+// ---------- requests ----------
+const hasPin = `${R}.child('meta/hasPin').val() === true`;
+const requestCreate = and(
+  signedIn,
+  '$uid === auth.uid',
+  '!data.exists()',
+  notExpired,
+  lobby,
+  `!${R}.child('banned/' + auth.uid).exists()`,
+  `!(${isMember})`,
+  or(`!(${hasPin})`, `newData.child('pin').val() === root.child('roomSecrets/' + $code + '/pin').val()`),
+  `${nRoot(2)}.child('limits/' + auth.uid + '/lastJoin').val() === now`,
+  `${up(2)}.child('meta/lastRequestAt').val() === now`
+);
+const requests = {
+  '.read': hostAlive,
+  $uid: obj({
+    '.read': and(signedIn, '$uid === auth.uid', notExpired),
+    '.write': or(requestCreate, and(hostAlive, '!newData.exists()'), and(signedIn, '$uid === auth.uid', '!newData.exists()')),
+    '.validate': "newData.hasChildren(['name', 'at'])",
+    name: { '.validate': nameOk },
+    at: { '.validate': isNow },
+    pin: { '.validate': "newData.isString() && newData.val().matches(/^[0-9]{4}$/)" },
+  }),
+};
+
+// ---------- banned ----------
+const banned = {
+  $uid: {
+    '.read': and(signedIn, or('$uid === auth.uid', isHost), notExpired),
+    '.write': and(hostAlive, '$uid !== auth.uid', '!data.exists()', 'newData.val() === true'),
+    '.validate': 'newData.val() === true',
+  },
+};
+
+// ---------- state ----------
+const state = obj({
+  '.read': memberRead,
+  '.write': or(and(creating(1)), hostAlive),
+  '.validate': "newData.hasChildren(['phase', 'round', 'game'])",
+  phase: { '.validate': oneOf('newData.val()', ['lobby', 'question', 'results', 'final']) },
+  round: { '.validate': and(intIn(0, 15), `newData.val() <= ${up(2)}.child('meta/totalRounds').val()`) },
+  deadline: { '.validate': 'newData.isNumber()' },
+  game: { '.validate': intIn(1, 100000) },
+});
+
+// ---------- used ----------
+const used = {
+  '.read': memberRead,
+  $qid: {
+    '.write': hostAlive,
+    '.validate': "$qid.matches(/^[ao][0-9]{3}$/) && newData.val() === true",
+  },
+};
+
+// ---------- rounds ----------
+// question at depth 2 below rooms/$code/rounds/$rid -> room is up(3) from question
+const qType = "newData.child('type').val()";
+const qid = "newData.child('qid').val()";
+const optPairs = [];
+for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++)
+  optPairs.push(`newData.child('options/${i}').val() !== newData.child('options/${j}').val()`);
+const question = obj({
+  '.read': memberRead,
+  '.write': and(
+    hostAlive,
+    '!data.exists()',
+    `${up(3)}.child('state/game').val() + '_' + ${up(3)}.child('state/round').val() === $rid`,
+    `root.child('questionBank/' + ${qType} + '/' + ${qid}).exists()`
+  ),
+  '.validate': and("newData.hasChildren(['qid', 'type', 'options', 'at'])", ...optPairs),
+  qid: { '.validate': "newData.isString() && newData.val().matches(/^[ao][0-9]{3}$/)" },
+  type: {
+    '.validate': and(
+      oneOf('newData.val()', ['about', 'opinion']),
+      or("newData.val() === 'about' && newData.parent().child('qid').val().beginsWith('a')",
+         "newData.val() === 'opinion' && newData.parent().child('qid').val().beginsWith('o')")
+    ),
+  },
+  at: { '.validate': isNow },
+  options: {
+    '.validate': "newData.hasChildren(['0', '1', '2', '3'])",
+    $i: {
+      '.validate': and(
+        '$i.matches(/^[0-3]$/)',
+        'newData.isString()',
+        or(
+          and(
+            "newData.parent().parent().child('type').val() === 'opinion'",
+            or(...[0, 1, 2, 3].map((k) => `newData.val() === root.child('questionBank/opinion/' + newData.parent().parent().child('qid').val() + '/o/${k}').val()`))
+          ),
+          and(
+            "newData.parent().parent().child('type').val() === 'about'",
+            or("newData.val() === 'NOBODY'", ...SLOTS.map((s) => `newData.val() === ${R}.child('slots/${s}').val()`))
+          )
+        )
+      ),
+    },
+  },
+});
+
+const timerOk = or(`${R}.child('meta/timer').val() === 0`, `now < ${R}.child('state/deadline').val() + 2000`);
+const pickWindow = and(
+  signedIn,
+  '$uid === auth.uid',
+  isMember,
+  notExpired,
+  '!data.exists()',
+  `${phase} === 'question'`,
+  `${currentRid} === $rid`,
+  `${R}.child('rounds/' + $rid + '/question').exists()`,
+  timerOk
+);
+const picksReadable = or(`${currentRid} !== $rid`, `${phase} === 'results'`, `${phase} === 'final'`);
+const rounds = {
+  $rid: obj({
+    question,
+    locked: {
+      '.read': memberRead,
+      $uid: {
+        '.write': and(pickWindow, `${up(2)}.child('picks/' + $uid + '/option').exists()`),
+        '.validate': 'newData.val() === true',
+      },
+    },
+    picks: {
+      '.read': and(memberRead, picksReadable),
+      $uid: obj({
+        '.read': and(signedIn, '$uid === auth.uid'),
+        '.write': and(pickWindow, `${up(2)}.child('locked/' + $uid).val() === true`),
+        '.validate': "newData.hasChildren(['option', 'at'])",
+        option: { '.validate': intIn(0, 3) },
+        at: { '.validate': isNow },
+      }),
+    },
+  }),
+};
+
+// ---------- assemble ----------
+const rules = {
+  rules: obj({
+    questionBank: {
+      '.read': signedIn,
+      $type: { $qid: {} },
+    },
+    roomIndex: {
+      '.read': and(signedIn, 'query.orderByValue === true', 'query.limitToFirst <= 20'),
+      '.indexOn': ['.value'],
+      $code: {
+        '.write': or(
+          and(signedIn, '!data.exists()', roomMissing, "$code.matches(/^[A-HJKMNP-Z]{5}$/)", `${up(2)}.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid`),
+          and(signedIn, '!newData.exists()', or(`data.val() < now - ${DAY}`, roomMissing))
+        ),
+        '.validate': isNow,
+      },
+    },
+    roomSecrets: {
+      $code: obj({
+        '.read': and(signedIn, isHost, notExpired),
+        '.write': or(
+          and(signedIn, '!data.exists()', roomMissing, `${up(2)}.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid`),
+          and(signedIn, '!newData.exists()', or(expired, roomMissing))
+        ),
+        pin: { '.validate': "newData.isString() && newData.val().matches(/^[0-9]{4}$/)" },
+      }),
+    },
+    limits: {
+      $uid: obj({
+        '.read': and(signedIn, '$uid === auth.uid'),
+        lastRoom: {
+          '.write': and(signedIn, '$uid === auth.uid', 'newData.val() === now', or('!data.exists()', 'data.val() < now - 120000')),
+          '.validate': 'newData.isNumber()',
+        },
+        lastJoin: {
+          '.write': and(signedIn, '$uid === auth.uid', 'newData.val() === now', or('!data.exists()', 'data.val() < now - 10000')),
+          '.validate': 'newData.isNumber()',
+        },
+      }),
+    },
+    rooms: {
+      $code: obj({
+        '.write': and(signedIn, '!newData.exists()', expired),
+        meta,
+        slots,
+        players,
+        presence,
+        requests,
+        banned,
+        state,
+        used,
+        rounds,
+      }),
+    },
+  }),
+};
+
+writeFileSync(new URL('../database.rules.json', import.meta.url), JSON.stringify(rules, null, 2) + '\n');
+console.log('wrote database.rules.json');

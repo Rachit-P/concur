@@ -1,0 +1,536 @@
+// Security rules tests. Run inside the emulator: firebase emulators:exec --only auth,database "npm test"
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+
+const TS = { '.sv': 'timestamp' };
+const DAY = 86400000;
+const BANK = {
+  about: { a001: { q: 'Who is most likely to be late?' }, a002: { q: 'Who is most likely to sing?' } },
+  opinion: {
+    o001: { q: 'Best snack?', o: ['Samosa', 'Parle-G', 'Rusk', 'Pakora'] },
+    o002: { q: 'Best city?', o: ['Mumbai', 'Delhi', 'Pune', 'Goa'] },
+  },
+};
+const OPTS = BANK.opinion.o001.o;
+
+let env;
+const db = (uid) => (uid ? env.authenticatedContext(uid).database() : env.unauthenticatedContext().database());
+const admin = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.database()));
+const upd = (uid, u) => db(uid).ref().update(u);
+const read = (uid, path) => db(uid).ref(path).once('value');
+const readVal = async (path) => { let v; await admin(async (d) => { v = (await d.ref(path).once('value')).val(); }); return v; };
+
+before(async () => {
+  const [host, port] = (process.env.FIREBASE_DATABASE_EMULATOR_HOST || '127.0.0.1:9000').split(':');
+  env = await initializeTestEnvironment({
+    projectId: 'concur-b5008',
+    database: { host, port: Number(port), rules: readFileSync(new URL('../database.rules.json', import.meta.url), 'utf8') },
+  });
+});
+after(async () => { await env.cleanup(); });
+beforeEach(async () => {
+  await env.clearDatabase();
+  await admin((d) => d.ref('questionBank').set(BANK));
+});
+
+// ---------- fixtures ----------
+function createPayload(uid, code, { pin = '1234', name = 'Host', extraMeta = {} } = {}) {
+  const u = {
+    [`rooms/${code}/meta`]: { hostUid: uid, createdAt: TS, hasPin: !!pin, status: 'lobby', deck: 'mixed', totalRounds: 10, timer: 20, ...extraMeta },
+    [`rooms/${code}/slots/0`]: uid,
+    [`rooms/${code}/players/${uid}`]: { name, joinedAt: TS },
+    [`rooms/${code}/state`]: { phase: 'lobby', round: 0, game: 1 },
+    [`roomIndex/${code}`]: TS,
+    [`limits/${uid}/lastRoom`]: TS,
+  };
+  if (pin) u[`roomSecrets/${code}`] = { pin };
+  return u;
+}
+
+async function seedRoom(code = 'ABCDE', o = {}) {
+  const {
+    members = ['host', 'p1', 'p2', 'p3'], hasPin = true, pin = '1234', status = 'lobby', phase = 'lobby',
+    round = 0, game = 1, timer = 20, deadline, createdAt = Date.now(), requests = {}, banned = {}, lastRequestAt,
+  } = o;
+  await admin(async (d) => {
+    const meta = { hostUid: members[0], createdAt, hasPin, status, deck: 'mixed', totalRounds: 10, timer };
+    if (lastRequestAt) meta.lastRequestAt = lastRequestAt;
+    const state = { phase, round, game };
+    if (deadline !== undefined) state.deadline = deadline;
+    const room = { meta, slots: {}, players: {}, state, requests, banned };
+    members.forEach((u, i) => { room.slots[i] = u; room.players[u] = { name: u.toUpperCase(), joinedAt: createdAt }; });
+    await d.ref(`rooms/${code}`).set(room);
+    await d.ref(`roomIndex/${code}`).set(createdAt);
+    if (hasPin) await d.ref(`roomSecrets/${code}`).set({ pin });
+  });
+}
+
+// A room mid-question: round 1 of game 1, opinion question o001.
+async function seedQuestion(code = 'ABCDE', o = {}) {
+  const { deadline = Date.now() + 20000, timer = 20, picks = {}, phase = 'question' } = o;
+  await seedRoom(code, { status: 'playing', phase, round: 1, game: 1, timer, deadline: timer ? deadline : undefined });
+  await admin(async (d) => {
+    await d.ref(`rooms/${code}/rounds/1_1/question`).set({ qid: 'o001', type: 'opinion', options: OPTS, at: Date.now() });
+    for (const [u, opt] of Object.entries(picks)) {
+      await d.ref(`rooms/${code}/rounds/1_1/picks/${u}`).set({ option: opt, at: Date.now() });
+      await d.ref(`rooms/${code}/rounds/1_1/locked/${u}`).set(true);
+    }
+  });
+}
+
+const joinPayload = (uid, code, { name = 'Joiner', pin = '1234', extra = {} } = {}) => {
+  const req = { name, at: TS, ...extra };
+  if (pin !== null) req.pin = pin;
+  return {
+    [`rooms/${code}/requests/${uid}`]: req,
+    [`rooms/${code}/meta/lastRequestAt`]: TS,
+    [`limits/${uid}/lastJoin`]: TS,
+  };
+};
+const pickPayload = (uid, option, rid = '1_1', code = 'ABCDE') => ({
+  [`rooms/${code}/rounds/${rid}/picks/${uid}`]: { option, at: TS },
+  [`rooms/${code}/rounds/${rid}/locked/${uid}`]: true,
+});
+
+// =====================================================================
+// 1. Global
+// =====================================================================
+test('signed-out users can do nothing', async () => {
+  await seedRoom();
+  await assertFails(read(null, 'questionBank'));
+  await assertFails(read(null, 'rooms/ABCDE/meta'));
+  await assertFails(read(null, 'rooms/ABCDE/state'));
+  await assertFails(upd(null, createPayload('x', 'FGHJK')));
+  await assertFails(db(null).ref('roomIndex').orderByValue().limitToFirst(20).once('value'));
+});
+
+test('no listing of root, rooms/, roomSecrets/, limits/; roomIndex only via cleanup query', async () => {
+  await seedRoom();
+  await assertFails(read('host', '/'));
+  await assertFails(read('host', 'rooms'));
+  await assertFails(read('host', 'roomSecrets'));
+  await assertFails(read('host', 'limits'));
+  await assertFails(read('host', 'roomIndex'));
+  await assertFails(db('host').ref('roomIndex').orderByValue().limitToFirst(50).once('value'));
+  await assertSucceeds(db('u9').ref('roomIndex').orderByValue().limitToFirst(20).once('value'));
+});
+
+test('questionBank is readable when signed in but never writable', async () => {
+  await assertSucceeds(read('u1', 'questionBank'));
+  await assertFails(db('u1').ref('questionBank/about/a999').set({ q: 'hacked?' }));
+  await assertFails(db('u1').ref('questionBank/opinion/o001/q').set('hacked?'));
+  await assertFails(db('u1').ref('questionBank').remove());
+});
+
+test('unexpected top-level keys are rejected', async () => {
+  await assertFails(db('u1').ref('hack').set(true));
+  await assertFails(db('u1').ref('rooms/ABCDE/hack').set(true));
+});
+
+// =====================================================================
+// 3. Room creation
+// =====================================================================
+test('happy path: create a room (with and without PIN)', async () => {
+  await assertSucceeds(upd('h1', createPayload('h1', 'ABCDE')));
+  assert.equal(await readVal('rooms/ABCDE/meta/hostUid'), 'h1');
+  await assertSucceeds(upd('h2', createPayload('h2', 'FGHJK', { pin: null })));
+  await assertSucceeds(read('h1', 'roomSecrets/ABCDE'));
+});
+
+test('room creation is denied for bad codes, existing rooms, wrong host or wrong fields', async () => {
+  await assertFails(upd('h1', createPayload('h1', 'abcde')));
+  await assertFails(upd('h1', createPayload('h1', 'ABCDI'))); // I not allowed
+  await assertFails(upd('h1', createPayload('h1', 'ABCD')));
+  const bad = createPayload('h1', 'ABCDE');
+  bad['rooms/ABCDE/meta'] = { ...bad['rooms/ABCDE/meta'], hostUid: 'someoneElse' };
+  await assertFails(upd('h1', bad));
+  const bad2 = createPayload('h1', 'ABCDE');
+  bad2['rooms/ABCDE/meta'] = { ...bad2['rooms/ABCDE/meta'], createdAt: Date.now() - 5000 };
+  await assertFails(upd('h1', bad2));
+  const bad3 = createPayload('h1', 'ABCDE');
+  bad3['rooms/ABCDE/meta'] = { ...bad3['rooms/ABCDE/meta'], status: 'playing' };
+  await assertFails(upd('h1', bad3));
+  const bad4 = createPayload('h1', 'ABCDE');
+  delete bad4['limits/h1/lastRoom'];
+  await assertFails(upd('h1', bad4));
+  const bad5 = createPayload('h1', 'ABCDE');
+  bad5['rooms/ABCDE/slots/0'] = 'other';
+  await assertFails(upd('h1', bad5));
+  // hasPin true but no PIN stored
+  const bad6 = createPayload('h1', 'ABCDE');
+  delete bad6['roomSecrets/ABCDE'];
+  await assertFails(upd('h1', bad6));
+  // extra field in meta
+  await assertFails(upd('h1', createPayload('h1', 'ABCDE', { extraMeta: { evil: true } })));
+  // taking over an existing room
+  await seedRoom('KMNPQ');
+  await assertFails(upd('h1', createPayload('h1', 'KMNPQ')));
+});
+
+test('a second room from the same uid within 120 s is denied; allowed after 120 s', async () => {
+  await assertSucceeds(upd('h1', createPayload('h1', 'ABCDE')));
+  await assertFails(upd('h1', createPayload('h1', 'FGHJK')));
+  await admin((d) => d.ref('limits/h1/lastRoom').set(Date.now() - 121000));
+  await assertSucceeds(upd('h1', createPayload('h1', 'FGHJK')));
+});
+
+test('limits cannot be deleted, back-dated or read by others', async () => {
+  await assertSucceeds(upd('h1', createPayload('h1', 'ABCDE')));
+  await assertFails(db('h1').ref('limits/h1/lastRoom').remove());
+  await assertFails(db('h1').ref('limits/h1').remove());
+  await assertFails(db('h1').ref('limits/h1/lastRoom').set(1));
+  await assertFails(read('u2', 'limits/h1'));
+  await assertSucceeds(read('h1', 'limits/h1'));
+});
+
+// =====================================================================
+// 4. Join requests
+// =====================================================================
+test('happy path: join request with PIN, and without PIN in an open room', async () => {
+  await seedRoom('ABCDE', { members: ['host'] });
+  await assertSucceeds(upd('j1', joinPayload('j1', 'ABCDE')));
+  await assertSucceeds(read('j1', 'rooms/ABCDE/requests/j1'));
+  await seedRoom('FGHJK', { members: ['host2'], hasPin: false });
+  await assertSucceeds(upd('j2', joinPayload('j2', 'FGHJK', { pin: null })));
+});
+
+test('join requests: wrong PIN, missing PIN, banned, game started, bad names are denied', async () => {
+  await seedRoom('ABCDE', { members: ['host'], banned: { evil: true } });
+  await assertFails(upd('j1', joinPayload('j1', 'ABCDE', { pin: '0000' })));
+  await assertFails(upd('j2', joinPayload('j2', 'ABCDE', { pin: null })));
+  await assertFails(upd('evil', joinPayload('evil', 'ABCDE')));
+  await assertFails(upd('j3', joinPayload('j3', 'ABCDE', { name: 'x'.repeat(21) })));
+  await assertFails(upd('j4', joinPayload('j4', 'ABCDE', { name: '<script>' })));
+  await assertFails(upd('j5', joinPayload('j5', 'ABCDE', { name: '' })));
+  for (const bad of ['a<b', 'x>y', 'Hi"there', "it's", 'a/b', 'semi;colon', '😀', 'tab\tname', 'a=b', '9:00', 'A&B']) {
+    await assertFails(upd('jx', joinPayload('jx', 'ABCDE', { name: bad })));
+  }
+  await assertFails(upd('j6', joinPayload('j6', 'ABCDE', { extra: { admin: true } })));
+  await seedRoom('FGHJK', { members: ['host'], status: 'playing', phase: 'question', round: 1 });
+  await assertFails(upd('j7', joinPayload('j7', 'FGHJK')));
+  // a 20-character name and Devanagari are fine
+  await assertSucceeds(upd('j8', joinPayload('j8', 'ABCDE', { name: 'Abcdefghij klmnopq_.' })));
+  await admin((d) => d.ref('rooms/ABCDE/meta/lastRequestAt').set(Date.now() - 4000));
+  await assertSucceeds(upd('j9', joinPayload('j9', 'ABCDE', { name: 'प्रिया' })));
+});
+
+test('members cannot request to join their own room; one request per user per room', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1'] });
+  await assertFails(upd('p1', joinPayload('p1', 'ABCDE')));
+  await assertSucceeds(upd('j1', joinPayload('j1', 'ABCDE')));
+  await admin(async (d) => { await d.ref('limits/j1/lastJoin').set(Date.now() - 11000); await d.ref('rooms/ABCDE/meta/lastRequestAt').set(Date.now() - 4000); });
+  await assertFails(upd('j1', joinPayload('j1', 'ABCDE', { name: 'Again' })));
+});
+
+test('rate limit: a second join request within 10 s is denied', async () => {
+  await seedRoom('ABCDE', { members: ['host'] });
+  await seedRoom('FGHJK', { members: ['host2'] });
+  await assertSucceeds(upd('j1', joinPayload('j1', 'ABCDE')));
+  await assertFails(upd('j1', joinPayload('j1', 'FGHJK')));
+  await admin((d) => d.ref('limits/j1/lastJoin').set(Date.now() - 10500));
+  await assertSucceeds(upd('j1', joinPayload('j1', 'FGHJK')));
+});
+
+test('rate limit: requests to one room less than 3 s apart are denied', async () => {
+  await seedRoom('ABCDE', { members: ['host'] });
+  await assertSucceeds(upd('j1', joinPayload('j1', 'ABCDE')));
+  await assertFails(upd('j2', joinPayload('j2', 'ABCDE')));
+  await admin((d) => d.ref('rooms/ABCDE/meta/lastRequestAt').set(Date.now() - 3500));
+  await assertSucceeds(upd('j2', joinPayload('j2', 'ABCDE')));
+});
+
+test('requesters may set ONLY lastRequestAt, only to now, only with their own new request', async () => {
+  await seedRoom('ABCDE', { members: ['host'] });
+  await assertFails(db('j1').ref('rooms/ABCDE/meta/lastRequestAt').set(TS));
+  await assertFails(upd('j1', { ...joinPayload('j1', 'ABCDE'), 'rooms/ABCDE/meta/status': 'lobby' }));
+  await assertFails(upd('j1', { ...joinPayload('j1', 'ABCDE'), 'rooms/ABCDE/meta/lastRequestAt': Date.now() + 99999 }));
+  await assertFails(upd('j1', { [`rooms/ABCDE/requests/j1`]: { name: 'A', at: TS, pin: '1234' }, [`limits/j1/lastJoin`]: TS }));
+  await assertFails(upd('j1', { [`rooms/ABCDE/requests/j1`]: { name: 'A', at: TS, pin: '1234' }, 'rooms/ABCDE/meta/lastRequestAt': TS }));
+});
+
+// =====================================================================
+// 2. Membership / privacy for pending players
+// =====================================================================
+test('a pending (non-member) player can only read their own request and ban entry', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1'], requests: { j1: { name: 'J1', at: 1 }, j2: { name: 'J2', at: 1 } } });
+  await admin((d) => d.ref('rooms/ABCDE/rounds/1_1/question').set({ qid: 'o001', type: 'opinion', options: OPTS, at: 1 }));
+  await assertSucceeds(read('j1', 'rooms/ABCDE/requests/j1'));
+  await assertSucceeds(read('j1', 'rooms/ABCDE/banned/j1'));
+  for (const p of ['meta', 'slots', 'players', 'presence', 'state', 'used', 'rounds', 'rounds/1_1/question', 'rounds/1_1/locked', 'rounds/1_1/picks', 'requests', 'requests/j2', 'banned/j2']) {
+    await assertFails(read('j1', `rooms/ABCDE/${p}`));
+  }
+  await assertFails(read('j1', 'roomSecrets/ABCDE'));
+  await assertFails(read('p1', 'roomSecrets/ABCDE'));
+  await assertFails(read('p1', 'rooms/ABCDE/requests'));
+  await assertSucceeds(read('host', 'roomSecrets/ABCDE'));
+  await assertSucceeds(read('host', 'rooms/ABCDE/requests'));
+  for (const p of ['meta', 'slots', 'players', 'presence', 'state', 'rounds/1_1/question', 'rounds/1_1/locked']) {
+    await assertSucceeds(read('p1', `rooms/ABCDE/${p}`));
+  }
+});
+
+// =====================================================================
+// 5/6. Admit, reject, ban, remove
+// =====================================================================
+const admitPayload = (uid, slot, name = 'J1', code = 'ABCDE') => ({
+  [`rooms/${code}/slots/${slot}`]: uid,
+  [`rooms/${code}/players/${uid}`]: { name, joinedAt: TS },
+  [`rooms/${code}/requests/${uid}`]: null,
+});
+
+test('happy path: host admits, rejects and bans', async () => {
+  await seedRoom('ABCDE', { members: ['host'], requests: { j1: { name: 'J1', at: 1 }, j2: { name: 'J2', at: 1 }, j3: { name: 'J3', at: 1 } } });
+  await assertSucceeds(upd('host', admitPayload('j1', 1)));
+  assert.equal(await readVal('rooms/ABCDE/slots/1'), 'j1');
+  await assertSucceeds(upd('host', { 'rooms/ABCDE/requests/j2': null }));
+  await assertSucceeds(upd('host', { 'rooms/ABCDE/requests/j3': null, 'rooms/ABCDE/banned/j3': true }));
+  assert.equal(await readVal('rooms/ABCDE/banned/j3'), true);
+  // the admitted player can now read the room
+  await assertSucceeds(read('j1', 'rooms/ABCDE/state'));
+});
+
+test('admitting is denied without a pending request, with a wrong name, into slot 0/4, or into a filled slot', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1'], requests: { j1: { name: 'J1', at: 1 } } });
+  await assertFails(upd('host', admitPayload('nobody', 2, 'X')));
+  await assertFails(upd('host', admitPayload('j1', 2, 'Renamed')));
+  await assertFails(upd('host', admitPayload('j1', 0)));
+  await assertFails(upd('host', admitPayload('j1', 4)));
+  await assertFails(upd('host', admitPayload('j1', 1))); // slot 1 holds p1
+  await assertFails(upd('host', { 'rooms/ABCDE/slots/2': 'j1', 'rooms/ABCDE/slots/3': 'j1', 'rooms/ABCDE/players/j1': { name: 'J1', joinedAt: TS }, 'rooms/ABCDE/requests/j1': null }));
+  // without deleting the request in the same update
+  await assertFails(upd('host', { 'rooms/ABCDE/slots/2': 'j1', 'rooms/ABCDE/players/j1': { name: 'J1', joinedAt: TS } }));
+});
+
+test('a 5th player is impossible', async () => {
+  await seedRoom('ABCDE', { requests: { j5: { name: 'J5', at: 1 } } });
+  await assertFails(upd('host', admitPayload('j5', 4)));
+  await assertFails(upd('host', admitPayload('j5', 3)));
+  await assertFails(db('host').ref('rooms/ABCDE/slots/4').set('j5'));
+  await assertFails(db('host').ref('rooms/ABCDE/slots/x').set('j5'));
+});
+
+test('non-hosts cannot admit, ban, write meta/state/question; players cannot write their own slot', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1'], requests: { j1: { name: 'J1', at: 1 } } });
+  await assertFails(upd('p1', admitPayload('j1', 2)));
+  await assertFails(upd('p1', { 'rooms/ABCDE/requests/j1': null, 'rooms/ABCDE/banned/j1': true }));
+  await assertFails(db('p1').ref('rooms/ABCDE/banned/j1').set(true));
+  await assertFails(db('p1').ref('rooms/ABCDE/requests/j1').remove());
+  await assertFails(db('p1').ref('rooms/ABCDE/meta/totalRounds').set(5));
+  await assertFails(db('p1').ref('rooms/ABCDE/meta/hostUid').set('p1'));
+  await assertFails(db('p1').ref('rooms/ABCDE/state').set({ phase: 'results', round: 0, game: 1 }));
+  await assertFails(db('p1').ref('rooms/ABCDE/rounds/1_0/question').set({ qid: 'o001', type: 'opinion', options: OPTS, at: TS }));
+  await assertFails(db('j1').ref('rooms/ABCDE/slots/2').set('j1'));
+  await assertFails(upd('j1', { 'rooms/ABCDE/slots/2': 'j1', 'rooms/ABCDE/players/j1': { name: 'J1', joinedAt: TS }, 'rooms/ABCDE/requests/j1': null }));
+  await assertFails(db('p1').ref('rooms/ABCDE/slots/1').set('p9'));
+  await assertFails(db('p1').ref('rooms/ABCDE/slots/1').remove());
+  await assertFails(db('p1').ref('rooms/ABCDE/players/p1/name').set('Boss'));
+});
+
+test('host meta updates: allowed for settings, denied for hostUid/createdAt/hasPin/bad values', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1'] });
+  await assertSucceeds(db('host').ref('rooms/ABCDE/meta/totalRounds').set(5));
+  await assertSucceeds(db('host').ref('rooms/ABCDE/meta/deck').set('about'));
+  await assertSucceeds(db('host').ref('rooms/ABCDE/meta/timer').set(0));
+  await assertFails(db('host').ref('rooms/ABCDE/meta/totalRounds').set(99));
+  await assertFails(db('host').ref('rooms/ABCDE/meta/deck').set('spicy'));
+  await assertFails(db('host').ref('rooms/ABCDE/meta/hostUid').set('p1'));
+  await assertFails(db('host').ref('rooms/ABCDE/meta/createdAt').set(Date.now()));
+  await assertFails(db('host').ref('rooms/ABCDE/meta/hasPin').set(false));
+  await assertFails(db('host').ref('rooms/ABCDE/meta/evil').set(1));
+});
+
+test('removing a player in the lobby clears their seat and bans them; banned users can never re-request', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1', 'p2'] });
+  // must ban in the same update
+  await assertFails(upd('host', { 'rooms/ABCDE/slots/1': null, 'rooms/ABCDE/players/p1': null }));
+  await assertSucceeds(upd('host', { 'rooms/ABCDE/slots/1': null, 'rooms/ABCDE/players/p1': null, 'rooms/ABCDE/banned/p1': true }));
+  await assertFails(read('p1', 'rooms/ABCDE/state'));
+  await assertFails(upd('p1', joinPayload('p1', 'ABCDE')));
+  // the ban list only grows
+  await assertFails(db('host').ref('rooms/ABCDE/banned/p1').remove());
+  await assertFails(db('host').ref('rooms/ABCDE/banned/p1').set(false));
+  // the host cannot remove themselves (slot 0)
+  await assertFails(upd('host', { 'rooms/ABCDE/slots/0': null, 'rooms/ABCDE/players/host': null, 'rooms/ABCDE/banned/host': true }));
+});
+
+test('players cannot be removed once the game has started', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1', 'p2'], status: 'playing', phase: 'question', round: 1 });
+  await assertFails(upd('host', { 'rooms/ABCDE/slots/1': null, 'rooms/ABCDE/players/p1': null, 'rooms/ABCDE/banned/p1': true }));
+});
+
+// =====================================================================
+// 8. Questions
+// =====================================================================
+const qPayload = (q, round = 1, extra = {}) => ({
+  'rooms/ABCDE/state': { phase: 'question', round, game: 1, deadline: Date.now() + 20000 },
+  [`rooms/ABCDE/rounds/1_${round}/question`]: { at: TS, ...q },
+  ...extra,
+});
+
+test('happy path: host writes opinion and about questions from the bank', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1', 'p2'], status: 'playing' });
+  await assertSucceeds(upd('host', qPayload({ qid: 'o001', type: 'opinion', options: [OPTS[2], OPTS[0], OPTS[3], OPTS[1]] }, 1, { 'rooms/ABCDE/used/o001': true })));
+  await assertSucceeds(upd('host', qPayload({ qid: 'a001', type: 'about', options: ['p2', 'NOBODY', 'host', 'p1'] }, 2)));
+});
+
+test('questions: unknown qid, made-up options, wrong type, duplicates, wrong round or rewrites are denied', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1', 'p2'], status: 'playing' });
+  await assertFails(upd('host', qPayload({ qid: 'o999', type: 'opinion', options: OPTS })));
+  await assertFails(upd('host', qPayload({ qid: 'o001', type: 'opinion', options: ['Samosa', 'Parle-G', 'Rusk', 'Vote for me'] })));
+  await assertFails(upd('host', qPayload({ qid: 'o001', type: 'opinion', options: ['Samosa', 'Samosa', 'Rusk', 'Pakora'] })));
+  await assertFails(upd('host', qPayload({ qid: 'o001', type: 'opinion', options: OPTS.slice(0, 3) })));
+  await assertFails(upd('host', qPayload({ qid: 'o001', type: 'about', options: OPTS })));
+  await assertFails(upd('host', qPayload({ qid: 'a001', type: 'about', options: ['p2', 'NOBODY', 'host', 'stranger'] })));
+  await assertFails(upd('host', qPayload({ qid: 'a001', type: 'about', options: ['p2', 'NOBODY', 'host', 'p1'], extra: 1 })));
+  await assertFails(upd('host', qPayload({ qid: 'o001', type: 'opinion', options: OPTS, at: Date.now() - 10000 })));
+  // question for a round that is not the one being set in state
+  await assertFails(upd('host', { 'rooms/ABCDE/rounds/1_5/question': { qid: 'o001', type: 'opinion', options: OPTS, at: TS } }));
+  // rewriting after creation
+  await assertSucceeds(upd('host', qPayload({ qid: 'o001', type: 'opinion', options: OPTS })));
+  await assertFails(db('host').ref('rooms/ABCDE/rounds/1_1/question').set({ qid: 'o002', type: 'opinion', options: BANK.opinion.o002.o, at: TS }));
+  await assertFails(db('host').ref('rooms/ABCDE/rounds/1_1/question/options/0').set('Rusk'));
+  await assertFails(db('host').ref('rooms/ABCDE/rounds/1_1/question').remove());
+});
+
+// =====================================================================
+// 9/10. Picks
+// =====================================================================
+test('happy path: a member locks in once during the question phase', async () => {
+  await seedQuestion();
+  await assertSucceeds(upd('p1', pickPayload('p1', 2)));
+  await assertSucceeds(upd('host', pickPayload('host', 0)));
+  await assertSucceeds(read('p1', 'rooms/ABCDE/rounds/1_1/picks/p1'));
+  await assertSucceeds(read('p2', 'rooms/ABCDE/rounds/1_1/locked'));
+});
+
+test('picks must be integers 0..3', async () => {
+  await seedQuestion();
+  await assertFails(upd('p1', pickPayload('p1', 4)));
+  await assertFails(upd('p1', pickPayload('p1', -1)));
+  await assertFails(upd('p1', pickPayload('p1', 'A')));
+  await assertFails(upd('p1', pickPayload('p1', 1.5)));
+  await assertFails(upd('p1', pickPayload('p1', true)));
+  await assertFails(upd('p1', { 'rooms/ABCDE/rounds/1_1/picks/p1': { option: 1, at: TS, extra: 1 }, 'rooms/ABCDE/rounds/1_1/locked/p1': true }));
+  await assertFails(upd('p1', { 'rooms/ABCDE/rounds/1_1/picks/p1': { option: 1, at: Date.now() - 5000 }, 'rooms/ABCDE/rounds/1_1/locked/p1': true }));
+});
+
+test('a pick is a single permanent write: no second pick, no change, pick+lock together only', async () => {
+  await seedQuestion();
+  await assertFails(db('p1').ref('rooms/ABCDE/rounds/1_1/picks/p1').set({ option: 1, at: TS }));
+  await assertFails(db('p1').ref('rooms/ABCDE/rounds/1_1/locked/p1').set(true));
+  await assertSucceeds(upd('p1', pickPayload('p1', 1)));
+  await assertFails(upd('p1', pickPayload('p1', 2)));
+  await assertFails(db('p1').ref('rooms/ABCDE/rounds/1_1/picks/p1/option').set(2));
+  await assertFails(db('p1').ref('rooms/ABCDE/rounds/1_1/picks/p1').remove());
+  await assertFails(db('p1').ref('rooms/ABCDE/rounds/1_1/locked/p1').remove());
+  assert.equal(await readVal('rooms/ABCDE/rounds/1_1/picks/p1/option'), 1);
+});
+
+test('picks: not for another uid, not by non-members, not outside question, not for past rounds, not after the deadline', async () => {
+  await seedQuestion();
+  await assertFails(upd('p1', pickPayload('p2', 1)));
+  await assertFails(upd('host', pickPayload('p2', 1)));
+  await assertFails(upd('stranger', pickPayload('stranger', 1)));
+  await assertFails(upd('p1', pickPayload('p1', 1, '1_0')));
+  await assertFails(upd('p1', pickPayload('p1', 1, '1_2')));
+  await admin((d) => d.ref('rooms/ABCDE/state/phase').set('results'));
+  await assertFails(upd('p1', pickPayload('p1', 1)));
+  // past round: state moved on to round 2
+  await admin((d) => d.ref('rooms/ABCDE/state').set({ phase: 'question', round: 2, game: 1, deadline: Date.now() + 20000 }));
+  await admin((d) => d.ref('rooms/ABCDE/rounds/1_2/question').set({ qid: 'o002', type: 'opinion', options: BANK.opinion.o002.o, at: Date.now() }));
+  await assertFails(upd('p2', pickPayload('p2', 1, '1_1')));
+  await assertSucceeds(upd('p2', pickPayload('p2', 1, '1_2')));
+  // after the deadline (+2 s grace)
+  await admin((d) => d.ref('rooms/ABCDE/state/deadline').set(Date.now() - 2500));
+  await assertFails(upd('p3', pickPayload('p3', 1, '1_2')));
+  await admin((d) => d.ref('rooms/ABCDE/state/deadline').set(Date.now() - 1000));
+  await assertSucceeds(upd('p3', pickPayload('p3', 1, '1_2')));
+});
+
+test('with the timer off there is no deadline check', async () => {
+  await seedQuestion('ABCDE', { timer: 0 });
+  await assertSucceeds(upd('p1', pickPayload('p1', 1)));
+});
+
+test("other players' picks are hidden during question, even from the host; visible in results/final and for past rounds", async () => {
+  await seedQuestion('ABCDE', { picks: { p1: 1, p2: 1 } });
+  for (const who of ['host', 'p2', 'p3']) {
+    await assertFails(read(who, 'rooms/ABCDE/rounds/1_1/picks/p1'));
+    await assertFails(read(who, 'rooms/ABCDE/rounds/1_1/picks'));
+  }
+  await assertFails(read('host', 'rooms/ABCDE/rounds'));
+  await assertFails(read('host', 'rooms/ABCDE/rounds/1_1'));
+  await assertSucceeds(read('p1', 'rooms/ABCDE/rounds/1_1/picks/p1'));
+  await admin((d) => d.ref('rooms/ABCDE/state/phase').set('results'));
+  await assertSucceeds(read('host', 'rooms/ABCDE/rounds/1_1/picks'));
+  await assertSucceeds(read('p3', 'rooms/ABCDE/rounds/1_1/picks/p1'));
+  await assertFails(read('stranger', 'rooms/ABCDE/rounds/1_1/picks'));
+  await admin((d) => d.ref('rooms/ABCDE/state/phase').set('final'));
+  await assertSucceeds(read('p2', 'rooms/ABCDE/rounds/1_1/picks'));
+  await admin((d) => d.ref('rooms/ABCDE/state').set({ phase: 'question', round: 2, game: 1, deadline: Date.now() + 20000 }));
+  await assertSucceeds(read('p2', 'rooms/ABCDE/rounds/1_1/picks'));
+  await assertFails(read('p2', 'rooms/ABCDE/rounds/1_2/picks'));
+});
+
+// =====================================================================
+// 7. State
+// =====================================================================
+test('state: host-only, validated', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1', 'p2'], status: 'playing', phase: 'results', round: 1 });
+  await assertSucceeds(db('host').ref('rooms/ABCDE/state/phase').set('final'));
+  await assertFails(db('host').ref('rooms/ABCDE/state/phase').set('hacked'));
+  await assertFails(db('host').ref('rooms/ABCDE/state/round').set(11));
+  await assertFails(db('host').ref('rooms/ABCDE/state/round').set(1.5));
+  await assertFails(db('host').ref('rooms/ABCDE/state/evil').set(1));
+  await assertFails(db('p1').ref('rooms/ABCDE/state/phase').set('lobby'));
+  await assertSucceeds(db('host').ref('rooms/ABCDE/state').set({ phase: 'lobby', round: 0, game: 2 }));
+  await assertFails(db('host').ref('rooms/ABCDE/used/zzz').set(true));
+  await assertFails(db('p1').ref('rooms/ABCDE/used/o001').set(true));
+  await assertSucceeds(db('host').ref('rooms/ABCDE/used/o001').set(true));
+});
+
+// =====================================================================
+// 11. Presence
+// =====================================================================
+test('presence: members write only their own entry, lastSeen must be now; onDisconnect works', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1'] });
+  await assertSucceeds(db('p1').ref('rooms/ABCDE/presence/p1').set({ online: true, lastSeen: TS }));
+  await assertFails(db('p1').ref('rooms/ABCDE/presence/host').set({ online: false, lastSeen: TS }));
+  await assertFails(db('p1').ref('rooms/ABCDE/presence/p1').set({ online: true, lastSeen: 1 }));
+  await assertFails(db('p1').ref('rooms/ABCDE/presence/p1').set({ online: 'yes', lastSeen: TS }));
+  await assertFails(db('p1').ref('rooms/ABCDE/presence/p1').set({ online: true, lastSeen: TS, x: 1 }));
+  await assertFails(db('stranger').ref('rooms/ABCDE/presence/stranger').set({ online: true, lastSeen: TS }));
+  const d = db('host');
+  await assertSucceeds(d.ref('rooms/ABCDE/presence/host').onDisconnect().set({ online: false, lastSeen: TS }));
+  await assertSucceeds(d.ref('rooms/ABCDE/presence/host').set({ online: true, lastSeen: TS }));
+  d.goOffline();
+  let v;
+  for (let i = 0; i < 30; i++) { v = await readVal('rooms/ABCDE/presence/host'); if (v && v.online === false) break; await new Promise((r) => setTimeout(r, 100)); }
+  assert.equal(v.online, false);
+  d.goOnline();
+});
+
+// =====================================================================
+// 12. Expiry
+// =====================================================================
+test('rooms older than 24 h are unreadable and anyone may delete them (room, index, PIN)', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1'], createdAt: Date.now() - DAY - 60000 });
+  await assertFails(read('host', 'rooms/ABCDE/meta'));
+  await assertFails(read('p1', 'rooms/ABCDE/state'));
+  await assertFails(read('host', 'roomSecrets/ABCDE'));
+  await assertSucceeds(db('randomUser').ref('roomIndex').orderByValue().limitToFirst(20).once('value'));
+  await assertSucceeds(upd('randomUser', { 'rooms/ABCDE': null, 'roomIndex/ABCDE': null, 'roomSecrets/ABCDE': null }));
+  assert.equal(await readVal('rooms/ABCDE'), null);
+  assert.equal(await readVal('roomSecrets/ABCDE'), null);
+});
+
+test('fresh rooms cannot be deleted by anyone (including the host)', async () => {
+  await seedRoom('ABCDE', { members: ['host', 'p1'] });
+  await assertFails(upd('randomUser', { 'rooms/ABCDE': null }));
+  await assertFails(upd('host', { 'rooms/ABCDE': null }));
+  await assertFails(upd('randomUser', { 'roomIndex/ABCDE': null }));
+  await assertFails(upd('randomUser', { 'roomSecrets/ABCDE': null }));
+  await assertFails(db('randomUser').ref('roomIndex/ABCDE').set(Date.now()));
+});
