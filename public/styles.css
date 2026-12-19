@@ -128,3 +128,4 @@ input[type=text]:focus, select:focus { outline: 3px solid #a78bfa; border-color:
 #confetti.on { display: block; }
 #loading { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.btn.ghost.danger-text { color: #fecaca; border: 2px solid rgba(254,202,202,.5); }

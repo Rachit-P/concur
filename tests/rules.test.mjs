@@ -44,6 +44,7 @@ function createPayload(uid, code, { pin = '1234', name = 'Host', extraMeta = {} 
     [`rooms/${code}/state`]: { phase: 'lobby', round: 0, game: 1 },
     [`roomIndex/${code}`]: TS,
     [`limits/${uid}/lastRoom`]: TS,
+    [`hostOf/${uid}`]: code,
   };
   if (pin) u[`roomSecrets/${code}`] = { pin };
   return u;
@@ -64,6 +65,7 @@ async function seedRoom(code = 'ABCDE', o = {}) {
     await d.ref(`rooms/${code}`).set(room);
     await d.ref(`roomIndex/${code}`).set(createdAt);
     if (hasPin) await d.ref(`roomSecrets/${code}`).set({ pin });
+    await d.ref(`hostOf/${members[0]}`).set(code);
   });
 }
 
@@ -135,6 +137,7 @@ test('unexpected top-level keys are rejected', async () => {
 test('happy path: create a room (with and without PIN)', async () => {
   await assertSucceeds(upd('h1', createPayload('h1', 'ABCDE')));
   assert.equal(await readVal('rooms/ABCDE/meta/hostUid'), 'h1');
+  assert.equal(await readVal('hostOf/h1'), 'ABCDE');
   await assertSucceeds(upd('h2', createPayload('h2', 'FGHJK', { pin: null })));
   await assertSucceeds(read('h1', 'roomSecrets/ABCDE'));
 });
@@ -169,11 +172,50 @@ test('room creation is denied for bad codes, existing rooms, wrong host or wrong
   await assertFails(upd('h1', createPayload('h1', 'KMNPQ')));
 });
 
-test('a second room from the same uid within 120 s is denied; allowed after 120 s', async () => {
+test('a second room from the same uid within 120 s is denied', async () => {
   await assertSucceeds(upd('h1', createPayload('h1', 'ABCDE')));
   await assertFails(upd('h1', createPayload('h1', 'FGHJK')));
+});
+
+test('one open room per host: denied while the first is open (even after 120 s), allowed after closing or expiry', async () => {
+  await assertSucceeds(upd('h1', createPayload('h1', 'ABCDE')));
   await admin((d) => d.ref('limits/h1/lastRoom').set(Date.now() - 121000));
+  await assertFails(upd('h1', createPayload('h1', 'FGHJK')));
+  // creating without claiming hostOf, or pointing hostOf elsewhere, is denied
+  const noLock = createPayload('h1', 'FGHJK');
+  delete noLock['hostOf/h1'];
+  await assertFails(upd('h1', noLock));
+  await assertFails(upd('h2', { ...createPayload('h2', 'KMNPQ'), 'hostOf/h2': 'ABCDE' }));
+  // host closes the room -> allowed again
+  await assertSucceeds(upd('h1', { 'rooms/ABCDE': null, 'roomIndex/ABCDE': null, 'roomSecrets/ABCDE': null, 'hostOf/h1': null }));
+  assert.equal(await readVal('rooms/ABCDE'), null);
   await assertSucceeds(upd('h1', createPayload('h1', 'FGHJK')));
+  // expired room -> a new one may replace it
+  await admin(async (d) => { await d.ref('rooms/FGHJK/meta/createdAt').set(Date.now() - DAY - 1000); await d.ref('limits/h1/lastRoom').set(Date.now() - 121000); });
+  await assertSucceeds(upd('h1', createPayload('h1', 'RSTUV')));
+});
+
+test('closing a room: only the host, only with hostOf cleared; others cannot touch hostOf', async () => {
+  await assertSucceeds(upd('h1', createPayload('h1', 'ABCDE')));
+  await admin((d) => d.ref('rooms/ABCDE/slots/1').set('p1'));
+  await assertFails(upd('p1', { 'rooms/ABCDE': null, 'hostOf/h1': null }));
+  await assertFails(upd('h1', { 'rooms/ABCDE': null })); // must clear hostOf too
+  await assertFails(upd('h1', { 'hostOf/h1': null }));   // can't drop the lock while the room is open
+  await assertFails(upd('p1', { 'hostOf/h1': 'FGHJK' }));
+  await assertFails(read('p1', 'hostOf/h1'));
+  await assertSucceeds(read('h1', 'hostOf/h1'));
+  await assertSucceeds(upd('h1', { 'rooms/ABCDE': null, 'roomIndex/ABCDE': null, 'roomSecrets/ABCDE': null, 'hostOf/h1': null }));
+});
+
+test('admin lock: with config/creationLocked nobody can create a room; config is read-only for clients', async () => {
+  await admin((d) => d.ref('config/creationLocked').set(true));
+  await assertSucceeds(read('h1', 'config'));
+  await assertFails(upd('h1', createPayload('h1', 'ABCDE')));
+  await assertFails(db('h1').ref('config/creationLocked').set(false));
+  await assertFails(db('h1').ref('config/creationLocked').remove());
+  await assertFails(read(null, 'config'));
+  await admin((d) => d.ref('config/creationLocked').remove());
+  await assertSucceeds(upd('h1', createPayload('h1', 'ABCDE')));
 });
 
 test('limits cannot be deleted, back-dated or read by others', async () => {
@@ -526,7 +568,7 @@ test('rooms older than 24 h are unreadable and anyone may delete them (room, ind
   assert.equal(await readVal('roomSecrets/ABCDE'), null);
 });
 
-test('fresh rooms cannot be deleted by anyone (including the host)', async () => {
+test('fresh rooms cannot be deleted by others, nor by the host without clearing hostOf', async () => {
   await seedRoom('ABCDE', { members: ['host', 'p1'] });
   await assertFails(upd('randomUser', { 'rooms/ABCDE': null }));
   await assertFails(upd('host', { 'rooms/ABCDE': null }));

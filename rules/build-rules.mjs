@@ -42,7 +42,11 @@ const metaCreate = and(
   "newData.child('status').val() === 'lobby'",
   "newData.parent().child('slots/0').val() === auth.uid",
   `${nRoot(1)}.child('limits/' + auth.uid + '/lastRoom').val() === now`,
-  or(`!root.child('limits/' + auth.uid + '/lastRoom').exists()`, `root.child('limits/' + auth.uid + '/lastRoom').val() < now - 120000`)
+  or(`!root.child('limits/' + auth.uid + '/lastRoom').exists()`, `root.child('limits/' + auth.uid + '/lastRoom').val() < now - 120000`),
+  // one open room per host: hostOf/{uid} must point at this room in the same write
+  `${nRoot(1)}.child('hostOf/' + auth.uid).val() === $code`,
+  // admin lock (set with the Firebase CLI): no new rooms at all
+  "root.child('config/creationLocked').val() !== true"
 );
 const metaHostUpdate = and(
   hostAlive,
@@ -296,13 +300,38 @@ const rules = {
       '.read': signedIn,
       $type: { $qid: {} },
     },
+    // Admin switches (written only with the Firebase CLI / console, which bypass rules).
+    config: obj({
+      '.read': signedIn,
+      creationLocked: {},
+    }),
+    // hostOf/{uid} = code of the one room this user hosts.
+    hostOf: {
+      $uid: {
+        '.read': and(signedIn, '$uid === auth.uid'),
+        '.write': or(
+          // set together with creating that room; any previous room must be gone or expired
+          and(
+            signedIn,
+            '$uid === auth.uid',
+            'newData.isString()',
+            `${up(2)}.child('rooms/' + newData.val() + '/meta/hostUid').val() === auth.uid`,
+            `!root.child('rooms/' + newData.val()).exists()`,
+            or('!data.exists()', `!root.child('rooms/' + data.val()).exists()`, `root.child('rooms/' + data.val() + '/meta/createdAt').val() < now - ${DAY}`)
+          ),
+          // cleared once the room it points to no longer exists (after this write)
+          and(signedIn, '!newData.exists()', `!${up(2)}.child('rooms/' + data.val()).exists()`)
+        ),
+        '.validate': "newData.isString() && newData.val().matches(/^[A-HJKMNP-Z]{5}$/)",
+      },
+    },
     roomIndex: {
       '.read': and(signedIn, 'query.orderByValue === true', 'query.limitToFirst <= 20'),
       '.indexOn': ['.value'],
       $code: {
         '.write': or(
           and(signedIn, '!data.exists()', roomMissing, "$code.matches(/^[A-HJKMNP-Z]{5}$/)", `${up(2)}.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid`),
-          and(signedIn, '!newData.exists()', or(`data.val() < now - ${DAY}`, roomMissing))
+          and(signedIn, '!newData.exists()', or(`data.val() < now - ${DAY}`, `!${up(2)}.child('rooms/' + $code).exists()`))
         ),
         '.validate': isNow,
       },
@@ -312,7 +341,7 @@ const rules = {
         '.read': and(signedIn, isHost, notExpired),
         '.write': or(
           and(signedIn, '!data.exists()', roomMissing, `${up(2)}.child('rooms/' + $code + '/meta/hostUid').val() === auth.uid`),
-          and(signedIn, '!newData.exists()', or(expired, roomMissing))
+          and(signedIn, '!newData.exists()', or(expired, `!${up(2)}.child('rooms/' + $code).exists()`))
         ),
         pin: { '.validate': "newData.isString() && newData.val().matches(/^[0-9]{4}$/)" },
       }),
@@ -332,7 +361,10 @@ const rules = {
     },
     rooms: {
       $code: obj({
-        '.write': and(signedIn, '!newData.exists()', expired),
+        '.write': or(
+          and(signedIn, '!newData.exists()', expired),
+          and(signedIn, '!newData.exists()', isHost, `!${up(2)}.child('hostOf/' + auth.uid).exists()`)
+        ),
         meta,
         slots,
         players,

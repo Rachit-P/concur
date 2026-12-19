@@ -217,6 +217,14 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
   }
   await expect(host.page.locator('#podium .step-1 .pname')).toHaveText('Host');
 
+  // --- host closes the room: everyone is told, and the room + host lock are gone
+  host.page.once('dialog', (d) => d.accept());
+  await host.page.click('#btn-close2');
+  await expect(host.page.locator('#msg-text')).toHaveText('Room closed.');
+  for (const p of [asha, bilal, chitra]) await expect(p.page.locator('#msg-text')).toHaveText('The room was closed, or you were removed.');
+  expect(await adminGet(`rooms/${code}`)).toBeNull();
+  expect(await adminGet(`hostOf/${uids[0]}`)).toBeNull();
+
   expect(csp, 'CSP violations:\n' + csp.join('\n')).toEqual([]);
   for (const p of players) await p.context.close();
 });

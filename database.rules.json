@@ -6,20 +6,34 @@
         "$qid": {}
       }
     },
+    "config": {
+      ".read": "auth != null",
+      "creationLocked": {},
+      "$other": {
+        ".validate": false
+      }
+    },
+    "hostOf": {
+      "$uid": {
+        ".read": "(auth != null) && ($uid === auth.uid)",
+        ".write": "((auth != null) && ($uid === auth.uid) && (newData.isString()) && (newData.parent().parent().child('rooms/' + newData.val() + '/meta/hostUid').val() === auth.uid) && (!root.child('rooms/' + newData.val()).exists()) && ((!data.exists()) || (!root.child('rooms/' + data.val()).exists()) || (root.child('rooms/' + data.val() + '/meta/createdAt').val() < now - 86400000))) || ((auth != null) && (!newData.exists()) && (!newData.parent().parent().child('rooms/' + data.val()).exists()))",
+        ".validate": "newData.isString() && newData.val().matches(/^[A-HJKMNP-Z]{5}$/)"
+      }
+    },
     "roomIndex": {
       ".read": "(auth != null) && (query.orderByValue === true) && (query.limitToFirst <= 20)",
       ".indexOn": [
         ".value"
       ],
       "$code": {
-        ".write": "((auth != null) && (!data.exists()) && (!root.child('rooms/' + $code).exists()) && ($code.matches(/^[A-HJKMNP-Z]{5}$/)) && (newData.parent().parent().child('rooms/' + $code + '/meta/hostUid').val() === auth.uid)) || ((auth != null) && (!newData.exists()) && ((data.val() < now - 86400000) || (!root.child('rooms/' + $code).exists())))",
+        ".write": "((auth != null) && (!data.exists()) && (!root.child('rooms/' + $code).exists()) && ($code.matches(/^[A-HJKMNP-Z]{5}$/)) && (newData.parent().parent().child('rooms/' + $code + '/meta/hostUid').val() === auth.uid)) || ((auth != null) && (!newData.exists()) && ((data.val() < now - 86400000) || (!newData.parent().parent().child('rooms/' + $code).exists())))",
         ".validate": "newData.isNumber() && newData.val() === now"
       }
     },
     "roomSecrets": {
       "$code": {
         ".read": "(auth != null) && (root.child('rooms/' + $code).child('meta/hostUid').val() === auth.uid) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000)",
-        ".write": "((auth != null) && (!data.exists()) && (!root.child('rooms/' + $code).exists()) && (newData.parent().parent().child('rooms/' + $code + '/meta/hostUid').val() === auth.uid)) || ((auth != null) && (!newData.exists()) && ((root.child('rooms/' + $code).child('meta/createdAt').val() < now - 86400000) || (!root.child('rooms/' + $code).exists())))",
+        ".write": "((auth != null) && (!data.exists()) && (!root.child('rooms/' + $code).exists()) && (newData.parent().parent().child('rooms/' + $code + '/meta/hostUid').val() === auth.uid)) || ((auth != null) && (!newData.exists()) && ((root.child('rooms/' + $code).child('meta/createdAt').val() < now - 86400000) || (!newData.parent().parent().child('rooms/' + $code).exists())))",
         "pin": {
           ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}$/)"
         },
@@ -46,10 +60,10 @@
     },
     "rooms": {
       "$code": {
-        ".write": "(auth != null) && (!newData.exists()) && (root.child('rooms/' + $code).child('meta/createdAt').val() < now - 86400000)",
+        ".write": "((auth != null) && (!newData.exists()) && (root.child('rooms/' + $code).child('meta/createdAt').val() < now - 86400000)) || ((auth != null) && (!newData.exists()) && (root.child('rooms/' + $code).child('meta/hostUid').val() === auth.uid) && (!newData.parent().parent().child('hostOf/' + auth.uid).exists()))",
         "meta": {
           ".read": "(auth != null) && ((root.child('rooms/' + $code).child('slots/0').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/1').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/2').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/3').val() === auth.uid)) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000)",
-          ".write": "((auth != null) && (!root.child('rooms/' + $code).exists()) && ($code.matches(/^[A-HJKMNP-Z]{5}$/)) && (newData.child('hostUid').val() === auth.uid) && (newData.child('createdAt').val() === now) && (newData.child('status').val() === 'lobby') && (newData.parent().child('slots/0').val() === auth.uid) && (newData.parent().parent().parent().child('limits/' + auth.uid + '/lastRoom').val() === now) && ((!root.child('limits/' + auth.uid + '/lastRoom').exists()) || (root.child('limits/' + auth.uid + '/lastRoom').val() < now - 120000))) || (((auth != null) && (root.child('rooms/' + $code).child('meta/hostUid').val() === auth.uid) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000)) && (newData.child('hostUid').val() === data.child('hostUid').val()) && (newData.child('createdAt').val() === data.child('createdAt').val()) && (newData.child('hasPin').val() === data.child('hasPin').val()) && (newData.child('lastRequestAt').val() === data.child('lastRequestAt').val()))",
+          ".write": "((auth != null) && (!root.child('rooms/' + $code).exists()) && ($code.matches(/^[A-HJKMNP-Z]{5}$/)) && (newData.child('hostUid').val() === auth.uid) && (newData.child('createdAt').val() === now) && (newData.child('status').val() === 'lobby') && (newData.parent().child('slots/0').val() === auth.uid) && (newData.parent().parent().parent().child('limits/' + auth.uid + '/lastRoom').val() === now) && ((!root.child('limits/' + auth.uid + '/lastRoom').exists()) || (root.child('limits/' + auth.uid + '/lastRoom').val() < now - 120000)) && (newData.parent().parent().parent().child('hostOf/' + auth.uid).val() === $code) && (root.child('config/creationLocked').val() !== true)) || (((auth != null) && (root.child('rooms/' + $code).child('meta/hostUid').val() === auth.uid) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000)) && (newData.child('hostUid').val() === data.child('hostUid').val()) && (newData.child('createdAt').val() === data.child('createdAt').val()) && (newData.child('hasPin').val() === data.child('hasPin').val()) && (newData.child('lastRequestAt').val() === data.child('lastRequestAt').val()))",
           ".validate": "newData.hasChildren(['hostUid', 'createdAt', 'hasPin', 'status', 'deck', 'totalRounds', 'timer'])",
           "hostUid": {
             ".validate": "newData.isString()"

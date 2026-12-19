@@ -211,6 +211,16 @@ async function createGame() {
   const btn = $('btn-create');
   btn.disabled = true;
   try {
+    // Admin lock: once the admin has locked creation, no new rooms.
+    const locked = (await get(ref(db, 'config/creationLocked')).catch(() => null))?.val();
+    if (locked === true) return homeError('Room creation is closed. Ask the host for the room code and join instead.');
+    // One open room per host: go back to it instead of creating another.
+    const mine = (await get(ref(db, `hostOf/${me}`)).catch(() => null))?.val();
+    if (mine && await tryEnterRoom(mine)) {
+      saveSession({ room: mine, name: n.name });
+      toast('You already have an open room. Close it to create a new one.');
+      return;
+    }
     const last = (await get(ref(db, `limits/${me}/lastRoom`)).catch(() => null))?.val();
     if (typeof last === 'number' && serverNow() - last < 120000) {
       const wait = Math.ceil((120000 - (serverNow() - last)) / 1000);
@@ -231,6 +241,7 @@ async function createGame() {
         [`rooms/${c}/state`]: { phase: 'lobby', round: 0, game: 1 },
         [`roomIndex/${c}`]: serverTimestamp(),
         [`limits/${me}/lastRoom`]: serverTimestamp(),
+        [`hostOf/${me}`]: c,
       };
       if (usePin) u[`roomSecrets/${c}`] = { pin };
       try {
@@ -331,7 +342,7 @@ function enterRoom(c) {
   S.finished = new Map();
   const url = new URL(location.href);
   if (url.searchParams.get('room') !== c) { url.searchParams.set('room', c); history.replaceState(null, '', url); }
-  const kicked = () => { clearSession(); showMsg('You are no longer in this room.'); };
+  const kicked = () => { if (code !== c) return; clearSession(); showMsg('The room was closed, or you were removed.'); };
   listen(`rooms/${c}/meta`, (v) => {
     const wasHost = isHost();
     S.meta = v;
@@ -498,6 +509,7 @@ function renderLobby() {
     if (document.activeElement !== s) s.value = String(S.meta[key]);
   }
   show($('btn-start'), host);
+  show($('btn-close'), host);
   $('btn-start').disabled = !(uids.length >= 3 && uids.length <= 4);
   $('btn-start').textContent = uids.length >= 3 ? 'Start game' : `Need ${3 - uids.length} more player${uids.length === 2 ? '' : 's'}`;
   show($('lobby-wait'), !host);
@@ -657,6 +669,7 @@ function renderFinal() {
   const k = 'final_' + S.state.game;
   if (rows[0] && rows[0][0] === me && rows[0][1] > 0 && lastCelebrated !== k) { lastCelebrated = k; confetti(); }
   show($('btn-again'), isHost());
+  show($('btn-close2'), isHost());
   show($('f-wait'), !isHost());
 }
 
@@ -688,6 +701,24 @@ async function removePlayer(uid) {
     [`rooms/${code}/banned/${uid}`]: true,
   }).catch(() => toast('Players can only be removed in the lobby.'));
 }
+async function closeRoom() {
+  if (!isHost() || !code) return;
+  if (!confirm('Close this room for everyone? This cannot be undone.')) return;
+  const c = code;
+  try {
+    await update(ref(db), { [`rooms/${c}`]: null, [`roomIndex/${c}`]: null, [`roomSecrets/${c}`]: null, [`hostOf/${me}`]: null });
+  } catch (e) { console.warn('close failed', e); return toast('Could not close the room.'); }
+  unsubscribeAll();
+  for (const u of roundUnsubs) u();
+  roundUnsubs = []; roundKey = null;
+  clearSession();
+  code = null; myPin = null;
+  const url = new URL(location.href);
+  url.searchParams.delete('room');
+  history.replaceState(null, '', url);
+  showMsg('Room closed.');
+}
+
 async function saveSetting(key, value) {
   if (!isHost()) return;
   await update(ref(db), { [`rooms/${code}/meta/${key}`]: value }).catch(() => toast('Could not save setting.'));
@@ -842,6 +873,8 @@ $('btn-force').addEventListener('click', () => {
 $('btn-next').addEventListener('click', nextRound);
 $('btn-again').addEventListener('click', playAgain);
 $('btn-leave').addEventListener('click', leaveRoom);
+$('btn-close').addEventListener('click', closeRoom);
+$('btn-close2').addEventListener('click', closeRoom);
 $('btn-leave2').addEventListener('click', leaveRoom);
 $('btn-home').addEventListener('click', () => { code = null; screen('home'); });
 $('set-deck').addEventListener('change', (e) => saveSetting('deck', e.target.value));

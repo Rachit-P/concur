@@ -8,7 +8,8 @@
     "test": "node --test tests/scoring.test.mjs && node tests/validate-questions.mjs && node tests/static-checks.mjs && node --test --test-concurrency=1 tests/rules.test.mjs && node tests/spam.mjs && npx playwright test",
     "test:emu": "PATH=/opt/homebrew/opt/openjdk/bin:$PATH firebase emulators:exec --only auth,database --project concur-b5008 \"npm test\"",
     "bundle": "esbuild tests/vendor-entry.js --bundle --format=esm --minify --outfile=public/vendor/firebase.bundle.js",
-    "seed": "firebase database:set /questionBank seed/questions.json --project concur-b5008 --force"
+    "seed": "firebase database:set /questionBank seed/questions.json --project concur-b5008 --force",
+    "admin": "node scripts/admin.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",

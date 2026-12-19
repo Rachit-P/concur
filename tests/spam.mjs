@@ -54,6 +54,7 @@ async function spammer(i) {
       [`rooms/${c}/state`]: { phase: 'lobby', round: 0, game: 1 },
       [`roomIndex/${c}`]: serverTimestamp(),
       [`limits/${uid}/lastRoom`]: serverTimestamp(),
+      [`hostOf/${uid}`]: c,
     });
   }
   for (let n = 0; n < 100; n++) {
