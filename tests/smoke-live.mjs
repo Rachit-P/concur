@@ -32,6 +32,9 @@ let code = null;
 try {
   const resp = await page.goto(URL, { waitUntil: 'load' });
   step('Page loads (HTTP 200)', resp && resp.status() === 200, String(resp && resp.status()));
+  const html = await resp.text();
+  const stamp = (html.match(/app\.js\?v=([a-z0-9]+)/) || [])[1];
+  step('Assets are version-stamped (cache busting)', !!stamp && /styles\.css\?v=/.test(html), stamp ? `v=${stamp}` : 'not stamped');
   await page.locator('#screen-home').waitFor({ state: 'visible', timeout: 30000 });
   step('Anonymous sign-in', (await page.locator('body').getAttribute('data-uid')) !== null, `signUp HTTP ${seen.signUp}`);
   await page.fill('#name', 'Smoke');
