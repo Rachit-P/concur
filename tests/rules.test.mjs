@@ -376,6 +376,8 @@ test('host meta updates: allowed for settings, denied for hostUid/createdAt/hasP
   await assertSucceeds(db('host').ref('rooms/ABCDE/meta/totalRounds').set(5));
   await assertSucceeds(db('host').ref('rooms/ABCDE/meta/deck').set('about'));
   await assertSucceeds(db('host').ref('rooms/ABCDE/meta/timer').set(0));
+  await assertSucceeds(db('host').ref('rooms/ABCDE/meta/totalRounds').set(20));
+  await assertFails(db('host').ref('rooms/ABCDE/meta/totalRounds').set(25));
   await assertFails(db('host').ref('rooms/ABCDE/meta/totalRounds').set(99));
   await assertFails(db('host').ref('rooms/ABCDE/meta/deck').set('spicy'));
   await assertFails(db('host').ref('rooms/ABCDE/meta/hostUid').set('p1'));

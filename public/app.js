@@ -247,7 +247,7 @@ async function createGame() {
       const u = {
         [`rooms/${c}/meta`]: {
           hostUid: me, createdAt: serverTimestamp(), hasPin: usePin, status: 'lobby',
-          deck: 'mixed', totalRounds: 10, timer: 20,
+          deck: 'mixed', totalRounds: 20, timer: 20,
         },
         [`rooms/${c}/slots/0`]: me,
         [`rooms/${c}/players/${me}`]: { name: n.name, joinedAt: serverTimestamp() },

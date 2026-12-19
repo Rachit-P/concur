@@ -83,7 +83,7 @@ const meta = obj({
     '.read': and(signedIn, notExpired, `${R}.child('requests/' + auth.uid).exists()`),
   },
   deck: { '.validate': oneOf('newData.val()', ['about', 'opinion', 'mixed']) },
-  totalRounds: { '.validate': oneOf('newData.val()', [5, 10, 15]) },
+  totalRounds: { '.validate': oneOf('newData.val()', [5, 10, 15, 20]) },
   timer: { '.validate': oneOf('newData.val()', [0, 20, 30]) },
   lastRequestAt: {
     // Any requester may set ONLY this field, to now, together with creating their own request.
@@ -257,7 +257,7 @@ const state = obj({
     STATUS_MATCHES_PHASE(nP, `${up(1)}.child('meta/status').val()`)
   ),
   phase: { '.validate': oneOf('newData.val()', ['lobby', 'question', 'results', 'final']) },
-  round: { '.validate': and(intIn(0, 15), `newData.val() <= ${up(2)}.child('meta/totalRounds').val()`) },
+  round: { '.validate': and(intIn(0, 20), `newData.val() <= ${up(2)}.child('meta/totalRounds').val()`) },
   deadline: { '.validate': 'newData.isNumber()' },
   game: { '.validate': intIn(1, 100000) },
   // set when a game was ended early; only allowed on the final screen

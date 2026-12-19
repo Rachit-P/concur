@@ -83,7 +83,7 @@
             ".validate": "(newData.val() === \"about\") || (newData.val() === \"opinion\") || (newData.val() === \"mixed\")"
           },
           "totalRounds": {
-            ".validate": "(newData.val() === 5) || (newData.val() === 10) || (newData.val() === 15)"
+            ".validate": "(newData.val() === 5) || (newData.val() === 10) || (newData.val() === 15) || (newData.val() === 20)"
           },
           "timer": {
             ".validate": "(newData.val() === 0) || (newData.val() === 20) || (newData.val() === 30)"
@@ -170,7 +170,7 @@
             ".validate": "(newData.val() === \"lobby\") || (newData.val() === \"question\") || (newData.val() === \"results\") || (newData.val() === \"final\")"
           },
           "round": {
-            ".validate": "(newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 15) && (newData.val() <= newData.parent().parent().child('meta/totalRounds').val())"
+            ".validate": "(newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 20) && (newData.val() <= newData.parent().parent().child('meta/totalRounds').val())"
           },
           "deadline": {
             ".validate": "newData.isNumber()"
