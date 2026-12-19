@@ -18,7 +18,14 @@ For game night, after creating your room, lock everything down from your laptop 
 npm run admin -- status          # lock state + all rooms
 npm run admin -- lock ABCDE      # keep only room ABCDE, delete every other room, block new rooms
 npm run admin -- unlock          # allow room creation again (e.g. before the next game night)
+npm run admin -- grant ABCDE     # make the device hosting ABCDE an admin (Admin panel in the app)
+npm run admin -- revoke <uid>    # remove an admin (uids are listed by `status`)
+npm run admin -- flush           # delete every room (keeps questions and admins)
 ```
+
+**Admin panel (in the app):** devices listed in `config/admins` see **🛠 Admin panel** on the home screen: every live room with its phase, round and players, **⏹ End game** / **🗑 Delete room** per room, and **🧹 Flush all rooms**. Admins can't play for others, see picks before the reveal, read PINs or change settings.
+
+**End game now:** the host (or an admin) can end a running game from the question or results screen. Everyone jumps to the final scores; a round that was never revealed is dropped, so it can't score.
 While locked, the rules refuse every new room (`config/creationLocked`); clients can read the flag but never change it.
 
 Every game gets a fresh invite link (`?room=<new code>`), and each deploy stamps all JS/CSS URLs with the commit id (`scripts/stamp.mjs`), so phones never run a stale cached version.

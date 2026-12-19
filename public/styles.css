@@ -129,3 +129,8 @@ input[type=text]:focus, select:focus { outline: 3px solid #a78bfa; border-color:
 #loading { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .btn.ghost.danger-text { color: #fecaca; border: 2px solid rgba(254,202,202,.5); }
+.admin-room { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 14px; background: rgba(124,58,237,.08); }
+.admin-room .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.admin-room .acode { font-weight: 900; letter-spacing: .15em; font-size: 1.2rem; }
+.admin-room .ainfo { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+.admin-room .row .btn.mini { flex: 1; }

@@ -47,7 +47,7 @@ const el = (tag, cls, text) => {
 };
 const clear = (node) => { while (node.firstChild) node.removeChild(node.firstChild); };
 const show = (node, on = true) => { node.hidden = !on; };
-const SCREENS = ['home', 'wait', 'lobby', 'question', 'results', 'final', 'msg'];
+const SCREENS = ['home', 'wait', 'lobby', 'question', 'results', 'final', 'msg', 'admin'];
 function screen(name) {
   show($('loading'), false);
   for (const s of SCREENS) show($('screen-' + s), s === name);
@@ -122,6 +122,7 @@ const S = {
   finished: new Map(),       // rid -> {uid: option}
 };
 let bank = null;             // question bank cache
+let amAdmin = false;         // this device is listed in config/admins (set with the Firebase CLI)
 let selected = null;         // option index selected (not yet locked)
 let revealing = false;
 let revealRetryAt = 0;       // back-off after a failed reveal
@@ -162,6 +163,8 @@ signInAnonymously(auth).catch((e) => {
 });
 
 async function boot() {
+  amAdmin = (await get(ref(db, `config/admins/${me}`)).catch(() => null))?.val() === true;
+  show($('btn-admin'), amAdmin);
   const params = new URLSearchParams(location.search);
   const linkCode = (params.get('room') || '').toUpperCase();
   const sess = loadSession();
@@ -593,6 +596,7 @@ function renderQuestion() {
   const nLocked = slotUids().filter((u) => S.locked[u]).length;
   $('q-locked').textContent = `🔒 ${nLocked} of ${slotUids().length} locked in`;
   show($('btn-force'), isHost());
+  show($('btn-end-q'), isHost() || amAdmin);
   $('btn-force').disabled = nLocked < 2 || revealing;
   // timer
   const hasTimer = S.meta.timer > 0 && typeof st.deadline === 'number';
@@ -671,6 +675,7 @@ function renderResults() {
     $('r-outcome').textContent = 'Revealing…';
     clear(bars);
     show($('btn-next'), false);
+    show($('btn-end-r'), false);
     return;
   }
   const res = scoreRound(picks);
@@ -701,6 +706,7 @@ function renderResults() {
   show($('btn-next'), host);
   $('btn-next').textContent = st.round >= S.meta.totalRounds ? 'See final results' : 'Next round';
   show($('r-wait'), !host);
+  show($('btn-end-r'), (host || amAdmin) && st.round < S.meta.totalRounds);
 }
 
 function renderFinal() {
@@ -720,6 +726,7 @@ function renderFinal() {
   }
   const k = 'final_' + S.state.game;
   if (rows[0] && rows[0][0] === me && rows[0][1] > 0 && lastCelebrated !== k) { lastCelebrated = k; confetti(); }
+  show($('f-early'), S.state.early === true);
   show($('btn-again'), isHost());
   show($('btn-close2'), isHost());
   show($('btn-leave2'), !isHost());
@@ -762,6 +769,97 @@ async function closeRoom() {
     await update(ref(db), { [`rooms/${c}`]: null, [`roomIndex/${c}`]: null, [`roomSecrets/${c}`]: null, [`hostOf/${me}`]: null });
   } catch (e) { console.warn('close failed', e); return toast('Could not close the room.'); }
   showMsg('Room closed.');
+}
+
+// "End game now": jump to the final scores. From a question, the unrevealed round is dropped
+// (round - 1) so it can never score; from results, the revealed round counts.
+function endGameUpdate(c, st) {
+  const round = st.phase === 'question' ? st.round - 1 : st.round;
+  return { [`rooms/${c}/state`]: { phase: 'final', round, game: st.game, early: true }, [`rooms/${c}/meta/status`]: 'ended' };
+}
+async function endGameNow() {
+  if (!code || !S.state || !(isHost() || amAdmin)) return;
+  if (S.state.phase !== 'question' && S.state.phase !== 'results') return;
+  if (!confirm('End this game now for everyone? Only finished rounds will count.')) return;
+  try { await update(ref(db), endGameUpdate(code, S.state)); }
+  catch (e) { console.warn('end game failed', e); toast('Could not end the game.'); }
+}
+
+// ---------- admin panel ----------
+let adminRooms = [];
+async function openAdmin() {
+  if (!amAdmin) return;
+  screen('admin');
+  await loadAdminRooms();
+}
+async function loadAdminRooms() {
+  const list = $('admin-rooms');
+  $('admin-msg').textContent = 'Loading…';
+  try {
+    const idx = (await get(ref(db, 'roomIndex'))).val() || {};
+    const codes = Object.keys(idx).sort((a, b) => idx[b] - idx[a]);
+    adminRooms = await Promise.all(codes.map(async (c) => {
+      const [meta, state, players] = await Promise.all(['meta', 'state', 'players'].map((k) =>
+        get(ref(db, `rooms/${c}/${k}`)).then((s) => s.val()).catch(() => null)));
+      return { code: c, createdAt: idx[c], meta, state, players: players || {} };
+    }));
+  } catch (e) {
+    console.warn('admin load failed', e);
+    $('admin-msg').textContent = 'Could not load rooms.';
+    return;
+  }
+  clear(list);
+  $('admin-count').textContent = `(${adminRooms.length})`;
+  show($('admin-empty'), adminRooms.length === 0);
+  $('btn-flush').disabled = adminRooms.length === 0;
+  for (const r of adminRooms) {
+    const li = el('li', 'admin-room');
+    li.dataset.code = r.code;
+    const top = el('div', 'row');
+    top.append(el('span', 'acode', r.code));
+    if (r.code === code) top.append(el('span', 'tag you', 'you are here'));
+    const mins = Math.max(0, Math.round((serverNow() - r.createdAt) / 60000));
+    const host = r.meta && r.players[r.meta.hostUid] ? r.players[r.meta.hostUid].name : '?';
+    const ph = r.state ? r.state.phase : 'expired';
+    const where = r.state && (ph === 'question' || ph === 'results') ? ` · round ${r.state.round}/${r.meta.totalRounds}` : '';
+    const names = Object.values(r.players).map((p) => p.name).join(', ');
+    li.append(top,
+      el('span', 'ainfo', `${ph}${where} · host ${host} · ${mins} min old`),
+      el('span', 'ainfo', names ? `Players: ${names}` : 'No players'));
+    const row = el('div', 'row');
+    if (r.state && (ph === 'question' || ph === 'results')) {
+      const end = el('button', 'btn mini warn', '⏹ End game');
+      end.type = 'button';
+      end.addEventListener('click', () => adminEndGame(r));
+      row.append(end);
+    }
+    const del = el('button', 'btn mini danger', '🗑 Delete room');
+    del.type = 'button';
+    del.addEventListener('click', () => adminDelete([r], `Delete room ${r.code}? Everyone in it is sent home.`));
+    row.append(del);
+    li.append(row);
+    list.append(li);
+  }
+  $('admin-msg').textContent = '';
+}
+async function adminEndGame(r) {
+  if (!confirm(`End the game in room ${r.code} now?`)) return;
+  try { await update(ref(db), endGameUpdate(r.code, r.state)); toast(`Game in ${r.code} ended.`); }
+  catch (e) { console.warn('admin end failed', e); toast('Could not end that game.'); }
+  loadAdminRooms();
+}
+async function adminDelete(rooms, question) {
+  if (!rooms.length || !confirm(question)) return;
+  const u = {};
+  for (const r of rooms) {
+    Object.assign(u, { [`rooms/${r.code}`]: null, [`roomIndex/${r.code}`]: null, [`roomSecrets/${r.code}`]: null });
+    if (r.meta && r.meta.hostUid) u[`hostOf/${r.meta.hostUid}`] = null;
+  }
+  try {
+    await update(ref(db), u);
+    toast(rooms.length === 1 ? `Room ${rooms[0].code} deleted.` : `${rooms.length} rooms deleted.`);
+  } catch (e) { console.warn('admin delete failed', e); toast('Could not delete.'); }
+  loadAdminRooms();
 }
 
 async function saveSetting(key, value) {
@@ -926,6 +1024,12 @@ $('btn-force').addEventListener('click', () => {
   if (slotUids().filter((u) => S.locked[u]).length >= 2) reveal();
 });
 $('btn-next').addEventListener('click', nextRound);
+$('btn-end-q').addEventListener('click', endGameNow);
+$('btn-end-r').addEventListener('click', endGameNow);
+$('btn-admin').addEventListener('click', openAdmin);
+$('btn-admin-refresh').addEventListener('click', loadAdminRooms);
+$('btn-admin-back').addEventListener('click', () => { if (code && S.meta) render(); else screen('home'); });
+$('btn-flush').addEventListener('click', () => adminDelete(adminRooms, `Delete ALL ${adminRooms.length} rooms? Everyone is sent home.`));
 $('btn-again').addEventListener('click', playAgain);
 $('btn-leave').addEventListener('click', leaveRoom);
 $('btn-close').addEventListener('click', closeRoom);

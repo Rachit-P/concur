@@ -252,3 +252,73 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
   expect(csp, 'CSP violations:\n' + csp.join('\n')).toEqual([]);
   for (const p of [...players, late]) await p.context.close();
 });
+
+test('End game now (host) and admin panel flush', async ({ browser }) => {
+  const csp = [];
+  const host = await newPlayer(browser, 'Hema', csp);
+  const arun = await newPlayer(browser, 'Arun', csp);
+  const bela = await newPlayer(browser, 'Bela', csp);
+  const boss = await newPlayer(browser, 'Boss', csp);
+  const trio = [host, arun, bela];
+  await expect(boss.page.locator('#btn-admin')).toBeHidden(); // not an admin yet
+
+  // open room (no PIN), 2 players join and are admitted
+  await host.page.fill('#name', 'Hema');
+  await host.page.uncheck('#use-pin');
+  await host.page.click('#btn-create');
+  await expect(host.page.locator('#screen-lobby')).toBeVisible();
+  const code = (await host.page.locator('#lobby-code').textContent()).trim();
+  for (const p of [arun, bela]) {
+    await p.page.fill('#name', p.label);
+    await p.page.fill('#join-code', code);
+    await p.page.click('#btn-join');
+    await expect(p.page.locator('#screen-wait')).toBeVisible({ timeout: 30000 });
+    await host.page.locator('#requests li', { hasText: p.label }).getByRole('button', { name: /Admit/ }).click();
+    await expect(p.page.locator('#screen-lobby')).toBeVisible();
+  }
+  await host.page.selectOption('#set-rounds', '5');
+  await host.page.selectOption('#set-timer', '0');
+  await expect(arun.page.locator('#set-timer')).toHaveValue('0');
+  await host.page.click('#btn-start');
+
+  // round 1: Hema + Arun pick A, Bela picks B -> Hema and Arun score
+  for (const [p, opt] of [[host, 0], [arun, 0], [bela, 1]]) {
+    await expect(p.page.locator('#options .opt[data-i="0"] .otext')).not.toHaveText('');
+    await p.page.click(`#options .opt[data-i="${opt}"]`);
+    await p.page.click('#btn-lock');
+  }
+  for (const p of trio) await expect(p.page.locator('#r-outcome')).toHaveAttribute('data-reason', 'crowd');
+  await expect(arun.page.locator('#btn-end-r')).toBeHidden(); // players cannot end the game
+  await host.page.click('#btn-next');
+
+  // round 2: Bela locks in, then the host ends the game before the reveal -> round 2 never scores
+  await expect(bela.page.locator('#options .opt[data-i="0"] .otext')).not.toHaveText('');
+  await bela.page.click('#options .opt[data-i="2"]');
+  await bela.page.click('#btn-lock');
+  await expect(arun.page.locator('#btn-end-q')).toBeHidden();
+  host.page.once('dialog', (d) => d.accept());
+  await host.page.click('#btn-end-q');
+  for (const p of trio) {
+    await expect(p.page.locator('#screen-final')).toBeVisible();
+    await expect(p.page.locator('#f-early')).toBeVisible();
+    await expect.poll(() => scoresOn(p.page)).toEqual({ Hema: 1, Arun: 1, Bela: 0 });
+  }
+
+  // make Boss an admin (what `npm run admin -- grant` does), reload -> Admin panel
+  const bossUid = await uidOf(boss.page);
+  await env.withSecurityRulesDisabled((ctx) => ctx.database(DBURL).ref(`config/admins/${bossUid}`).set(true));
+  await boss.page.reload();
+  await expect(boss.page.locator('#btn-admin')).toBeVisible();
+  await boss.page.click('#btn-admin');
+  await expect(boss.page.locator(`#admin-rooms li[data-code="${code}"]`)).toContainText('final');
+  await expect(boss.page.locator(`#admin-rooms li[data-code="${code}"]`)).toContainText('Hema');
+  boss.page.once('dialog', (d) => d.accept());
+  await boss.page.click('#btn-flush');
+  await expect(boss.page.locator('#admin-empty')).toBeVisible();
+  for (const p of trio) await expect(p.page.locator('#msg-text')).toHaveText('The room was closed, or you were removed.');
+  expect(await adminGet(`rooms/${code}`)).toBeNull();
+  expect(await adminGet(`roomIndex/${code}`)).toBeNull();
+
+  expect(csp, 'CSP violations:\n' + csp.join('\n')).toEqual([]);
+  for (const p of [...trio, boss]) await p.context.close();
+});

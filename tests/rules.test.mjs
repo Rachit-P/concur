@@ -209,11 +209,12 @@ test('closing a room: only the host, only with hostOf cleared; others cannot tou
 
 test('admin lock: with config/creationLocked nobody can create a room; config is read-only for clients', async () => {
   await admin((d) => d.ref('config/creationLocked').set(true));
-  await assertSucceeds(read('h1', 'config'));
+  await assertSucceeds(read('h1', 'config/creationLocked'));
+  await assertFails(read('h1', 'config'));
   await assertFails(upd('h1', createPayload('h1', 'ABCDE')));
   await assertFails(db('h1').ref('config/creationLocked').set(false));
   await assertFails(db('h1').ref('config/creationLocked').remove());
-  await assertFails(read(null, 'config'));
+  await assertFails(read(null, 'config/creationLocked'));
   await admin((d) => d.ref('config/creationLocked').remove());
   await assertSucceeds(upd('h1', createPayload('h1', 'ABCDE')));
 });
@@ -694,4 +695,59 @@ test('a pending player can read only the room status (to learn a game is running
   await assertFails(read('j1', 'rooms/ABCDE/meta'));
   await assertFails(read('j1', 'rooms/ABCDE/meta/hostUid'));
   await assertFails(read('stranger', 'rooms/ABCDE/meta/status'));
+});
+
+// =====================================================================
+// Admin role and "End game now"
+// =====================================================================
+const makeAdmin = (uid) => admin((d) => d.ref(`config/admins/${uid}`).set(true));
+const endEarly = (code, round) => ({ [`rooms/${code}/state`]: { phase: 'final', round, game: 1, early: true }, [`rooms/${code}/meta/status`]: 'ended' });
+
+test('host can end the game now from question (unrevealed round dropped) or results (round kept)', async () => {
+  await seedQuestion('ABCDE', { timer: 0, picks: { p1: 1, p2: 1 } });
+  await admin((d) => d.ref('rooms/ABCDE/state/round').set(3)); // pretend we are in round 3
+  await assertFails(upd('host', endEarly('ABCDE', 3)));                       // must drop the unrevealed round
+  await assertFails(upd('host', { ...endEarly('ABCDE', 2), 'rooms/ABCDE/state': { phase: 'final', round: 2, game: 1 } })); // needs early flag
+  await assertFails(upd('p1', endEarly('ABCDE', 2)));                         // players cannot
+  await assertSucceeds(upd('host', endEarly('ABCDE', 2)));
+  await seedRoom('FGHJK', { status: 'playing', phase: 'results', round: 2 });
+  await assertSucceeds(upd('host', { 'rooms/FGHJK/state': { phase: 'final', round: 2, game: 1, early: true }, 'rooms/FGHJK/meta/status': 'ended' }));
+  // early flag is only valid on the final screen
+  await seedRoom('KMNPQ', { status: 'playing', phase: 'question', round: 1 });
+  await assertFails(db('host').ref('rooms/KMNPQ/state/early').set(true));
+});
+
+test('admins (config/admins) can read any room, end its game and delete it; nobody else can', async () => {
+  await seedQuestion('ABCDE', { timer: 0, picks: { p1: 1 } });
+  await assertFails(read('boss', 'rooms/ABCDE/state'));
+  await assertFails(upd('boss', endEarly('ABCDE', 0)));
+  await assertFails(upd('boss', { 'rooms/ABCDE': null }));
+  await assertFails(db('boss').ref('roomIndex').once('value'));
+  await assertFails(db('boss').ref('config/admins/boss').set(true));          // cannot make yourself admin
+  await makeAdmin('boss');
+  await assertSucceeds(read('boss', 'config/admins/boss'));
+  await assertFails(read('p1', 'config/admins/boss'));
+  await assertFails(read('boss', 'config/admins'));
+  await assertSucceeds(read('boss', 'rooms/ABCDE/state'));
+  await assertSucceeds(read('boss', 'rooms/ABCDE/players'));
+  await assertSucceeds(db('boss').ref('roomIndex').once('value'));             // full list, no query limit
+  await assertFails(read('boss', 'rooms/ABCDE/rounds/1_1/picks'));             // still hidden during question
+  await assertFails(read('boss', 'roomSecrets/ABCDE'));                        // PIN stays host-only
+  await assertFails(upd('boss', pickPayload('boss', 1)));                      // admin is not a player
+  await assertFails(db('boss').ref('rooms/ABCDE/meta/totalRounds').set(5));    // admin may change status only
+  await assertSucceeds(upd('boss', endEarly('ABCDE', 0)));
+  await assertSucceeds(upd('boss', { 'rooms/ABCDE': null, 'roomIndex/ABCDE': null, 'roomSecrets/ABCDE': null, 'hostOf/host': null }));
+  assert.equal(await readVal('rooms/ABCDE'), null);
+  assert.equal(await readVal('hostOf/host'), null);
+});
+
+test('admin flush: many rooms deleted in one write', async () => {
+  for (const c of ['ABCDE', 'FGHJK', 'KMNPQ']) await seedRoom(c, { members: ['h' + c, 'p1', 'p2'] });
+  await makeAdmin('boss');
+  const u = {};
+  for (const c of ['ABCDE', 'FGHJK', 'KMNPQ']) Object.assign(u, { [`rooms/${c}`]: null, [`roomIndex/${c}`]: null, [`roomSecrets/${c}`]: null, [`hostOf/h${c}`]: null });
+  await assertFails(upd('notboss', u));
+  await assertSucceeds(upd('boss', u));
+  assert.equal(await readVal('rooms'), null);
+  assert.equal(await readVal('roomIndex'), null);
 });

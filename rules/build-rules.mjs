@@ -19,8 +19,11 @@ const roomMissing = `!${R}.exists()`;
 const lobby = `${R}.child('meta/status').val() === 'lobby'`;
 const phase = `${R}.child('state/phase').val()`;
 const currentRid = `${R}.child('state/game').val() + '_' + ${R}.child('state/round').val()`;
-const memberRead = and(signedIn, isMember, notExpired);
+// Admins: config/admins/{uid} === true, written only with the Firebase CLI.
+const isAdmin = "root.child('config/admins/' + auth.uid).val() === true";
+const memberRead = and(signedIn, or(isMember, isAdmin), notExpired);
 const hostAlive = and(signedIn, isHost, notExpired);
+const adminAlive = and(signedIn, isAdmin, notExpired);
 // newData-relative room at a given depth below rooms/$code
 const nRoom = (d) => up(d);
 const nRoot = (d) => up(d + 2);
@@ -70,7 +73,11 @@ const metaHostUpdate = and(
 );
 const meta = obj({
   '.read': memberRead,
-  '.write': or(metaCreate, metaHostUpdate),
+  '.write': or(metaCreate, metaHostUpdate, and(
+    adminAlive,
+    ...['hostUid', 'createdAt', 'hasPin', 'lastRequestAt', 'deck', 'totalRounds', 'timer']
+      .map((k) => `newData.child('${k}').val() === data.child('${k}').val()`)
+  )),
   '.validate': "newData.hasChildren(['hostUid', 'createdAt', 'hasPin', 'status', 'deck', 'totalRounds', 'timer'])",
   hostUid: { '.validate': 'newData.isString()' },
   createdAt: { '.validate': 'newData.isNumber()' },
@@ -243,12 +250,14 @@ const transition = or(
   and(`${oP} === 'results'`, `${nP} === 'question'`, `${nR} === ${oR} + 1`, `${nG} === ${oG}`),
   // results -> final: same round
   and(`${oP} === 'results'`, `${nP} === 'final'`, sameRG),
+  // question -> final ("End game now"): the unrevealed round is dropped (round - 1), so it never scores
+  and(`${oP} === 'question'`, `${nP} === 'final'`, `${nR} === ${oR} - 1`, `${nG} === ${oG}`, "newData.child('early').val() === true"),
   // final -> lobby: a new game, round 0
   and(`${oP} === 'final'`, `${nP} === 'lobby'`, `${nR} === 0`, `${nG} === ${oG} + 1`)
 );
 const state = obj({
   '.read': memberRead,
-  '.write': or(and(creating(1)), hostAlive),
+  '.write': or(and(creating(1)), hostAlive, adminAlive),
   '.validate': and(
     "newData.hasChildren(['phase', 'round', 'game'])",
     transition,
@@ -258,6 +267,8 @@ const state = obj({
   round: { '.validate': and(intIn(0, 15), `newData.val() <= ${up(2)}.child('meta/totalRounds').val()`) },
   deadline: { '.validate': 'newData.isNumber()' },
   game: { '.validate': intIn(1, 100000) },
+  // set when a game was ended early; only allowed on the final screen
+  early: { '.validate': "newData.val() === true && newData.parent().child('phase').val() === 'final'" },
 });
 
 // ---------- used ----------
@@ -360,8 +371,8 @@ const rules = {
     },
     // Admin switches (written only with the Firebase CLI / console, which bypass rules).
     config: obj({
-      '.read': signedIn,
-      creationLocked: {},
+      creationLocked: { '.read': signedIn },
+      admins: { $uid: { '.read': and(signedIn, '$uid === auth.uid') } },
     }),
     // hostOf/{uid} = code of the one room this user hosts.
     hostOf: {
@@ -384,7 +395,7 @@ const rules = {
       },
     },
     roomIndex: {
-      '.read': and(signedIn, 'query.orderByValue === true', 'query.limitToFirst <= 20'),
+      '.read': or(and(signedIn, 'query.orderByValue === true', 'query.limitToFirst <= 20'), and(signedIn, isAdmin)),
       '.indexOn': ['.value'],
       $code: {
         '.write': or(
@@ -421,7 +432,8 @@ const rules = {
       $code: obj({
         '.write': or(
           and(signedIn, '!newData.exists()', expired),
-          and(signedIn, '!newData.exists()', isHost, `!${up(2)}.child('hostOf/' + auth.uid).exists()`)
+          and(signedIn, '!newData.exists()', isHost, `!${up(2)}.child('hostOf/' + auth.uid).exists()`),
+          and(signedIn, '!newData.exists()', isAdmin)
         ),
         meta,
         slots,
