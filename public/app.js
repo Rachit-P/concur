@@ -8,7 +8,7 @@ import {
   query, orderByValue, limitToFirst, connectDatabaseEmulator, goOnline,
 } from './vendor/firebase.bundle.js';
 import { firebaseConfig, recaptchaSiteKey, recaptchaType } from './firebase-config.js';
-import { scoreRound, scoreboard } from './scoring.js';
+import { scoreRound, scoreboard, withPlaces } from './scoring.js';
 
 // ---------- constants ----------
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -677,15 +677,22 @@ function outcomeText(res, q) {
   }
 }
 
+// Rows with shared places (ties share a place; names only order the display within a tie).
+function placedRows(tot) {
+  return withPlaces(slotUids().map((u) => [u, tot[u] || 0]))
+    .sort((a, b) => a[2] - b[2] || nameOf(a[0]).localeCompare(nameOf(b[0])));
+}
+
 function renderScores(list, tot) {
   clear(list);
-  const rows = slotUids().map((u) => [u, tot[u] || 0]).sort((a, b) => b[1] - a[1] || nameOf(a[0]).localeCompare(nameOf(b[0])));
-  for (const [uid, score] of rows) {
+  const rows = placedRows(tot);
+  for (const [uid, score, place] of rows) {
     const li = el('li', 'score-row' + (isOnline(uid) ? '' : ' offline') + (uid === me ? ' me' : ''));
     li.dataset.uid = uid;
     li.dataset.name = nameOf(uid);
     li.dataset.score = String(score);
-    li.append(el('span', 'pname', nameOf(uid)), el('span', 'pts', String(score)));
+    li.dataset.place = String(place);
+    li.append(el('span', 'place', String(place)), el('span', 'pname', nameOf(uid)), el('span', 'pts', String(score)));
     list.append(li);
   }
   return rows;
@@ -745,17 +752,22 @@ function renderFinal() {
   const rows = renderScores($('f-scores'), totals());
   const pod = $('podium');
   clear(pod);
-  const medals = ['🥇', '🥈', '🥉'];
-  const order = [1, 0, 2];
-  for (const idx of order) {
-    if (!rows[idx]) continue;
-    const [uid, score] = rows[idx];
-    const step = el('div', `step step-${idx + 1}`);
-    step.append(el('span', 'medal', medals[idx]), el('span', 'pname', nameOf(uid)), el('span', 'pts', `${score} pt${score === 1 ? '' : 's'}`));
+  // one step per PLACE (everyone tied shares the step), shown as 2nd - 1st - 3rd
+  const medals = { 1: '🥇', 2: '🥈', 3: '🥉' };
+  for (const place of [2, 1, 3]) {
+    const group = rows.filter((r) => r[2] === place);
+    if (!group.length) continue;
+    const score = group[0][1];
+    const step = el('div', `step step-${place}`);
+    step.dataset.place = String(place);
+    step.append(el('span', 'medal', medals[place]));
+    for (const [uid] of group) step.append(el('span', 'pname', nameOf(uid)));
+    step.append(el('span', 'pts', `${score} pt${score === 1 ? '' : 's'}${group.length > 1 ? ' each' : ''}`));
     pod.append(step);
   }
   const k = `${code}:final_${S.state.game}`;
-  if (rows[0] && rows[0][0] === me && rows[0][1] > 0 && lastCelebrated !== k) { lastCelebrated = k; confetti(); }
+  const mine = rows.find((r) => r[0] === me);
+  if (mine && mine[2] === 1 && mine[1] > 0 && lastCelebrated !== k) { lastCelebrated = k; confetti(); }
   show($('f-early'), S.state.early === true);
   show($('btn-again'), isHost());
   show($('btn-close2'), isHost());

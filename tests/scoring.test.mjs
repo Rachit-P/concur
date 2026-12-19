@@ -60,3 +60,13 @@ test('scoreboard sums across rounds', () => {
   const t = scoreboard([{ picks: p(0, 0, 0, 1) }, { picks: p(1, 1, 0, 2) }, { picks: p(0, 0, 1, 1) }], ['u1', 'u2', 'u3', 'u4']);
   assert.deepEqual(t, { u1: 2, u2: 2, u3: 1, u4: 0 });
 });
+
+test('places: ties share a place, names never break a tie', async () => {
+  const { withPlaces } = await import('../public/scoring.js');
+  const placeOf = (rows) => Object.fromEntries(withPlaces(rows).map(([u, , p]) => [u, p]));
+  assert.deepEqual(placeOf([['Zara', 3], ['Aman', 3], ['Bina', 2], ['Chetan', 0]]), { Zara: 1, Aman: 1, Bina: 2, Chetan: 3 });
+  assert.deepEqual(placeOf([['A', 2], ['B', 2], ['C', 2], ['D', 2]]), { A: 1, B: 1, C: 1, D: 1 });
+  assert.deepEqual(placeOf([['A', 5], ['B', 1], ['C', 1], ['D', 0]]), { A: 1, B: 2, C: 2, D: 3 });
+  assert.deepEqual(placeOf([['A', 4], ['B', 3], ['C', 2], ['D', 1]]), { A: 1, B: 2, C: 3, D: 4 });
+  assert.deepEqual(placeOf([['A', 0], ['B', 0], ['C', 0]]), { A: 1, B: 1, C: 1 });
+});

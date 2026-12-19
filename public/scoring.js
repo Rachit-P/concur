@@ -25,3 +25,12 @@ export function scoreboard(rounds, uids) {
   }
   return totals;
 }
+
+// Shared places: equal scores share a place and the next score takes the next place
+// (scores 3, 3, 2, 0 -> places 1, 1, 2, 3). Names never decide a place.
+// rows: [[uid, score], ...] in any order. Returns [[uid, score, place], ...] sorted by score (desc).
+export function withPlaces(rows) {
+  const sorted = [...rows].sort((a, b) => b[1] - a[1]);
+  const distinct = [...new Set(sorted.map((r) => r[1]))];
+  return sorted.map(([uid, score]) => [uid, score, distinct.indexOf(score) + 1]);
+}

@@ -310,6 +310,15 @@ test('End game now (host only)', async ({ browser }) => {
     await expect(p.page.locator('#f-early')).toBeVisible();
     await expect.poll(() => scoresOn(p.page)).toEqual({ Hema: 1, Arun: 1, Bela: 0 });
   }
+  // tie: Hema and Arun both have 1 point -> BOTH are 1st (not decided by spelling); Bela is 2nd
+  for (const p of trio) {
+    await expect(p.page.locator('#f-scores li[data-name="Hema"]')).toHaveAttribute('data-place', '1');
+    await expect(p.page.locator('#f-scores li[data-name="Arun"]')).toHaveAttribute('data-place', '1');
+    await expect(p.page.locator('#f-scores li[data-name="Bela"]')).toHaveAttribute('data-place', '2');
+    await expect(p.page.locator('#podium .step[data-place="1"]')).toContainText('Hema');
+    await expect(p.page.locator('#podium .step[data-place="1"]')).toContainText('Arun');
+    await expect(p.page.locator('#podium .step[data-place="2"]')).toContainText('Bela');
+  }
   // round 2 was dropped: nobody can ever read its picks (Bela's pick stays private)
   const [hemaUid, arunUid, belaUid] = [await uidOf(host.page), await uidOf(arun.page), await uidOf(bela.page)];
   expect(await adminGet(`rooms/${code}/rounds/1_2/dropped`)).toBe(true);
