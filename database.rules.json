@@ -222,6 +222,11 @@
               ".write": "((auth != null) && (root.child('rooms/' + $code).child('meta/hostUid').val() === auth.uid) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000)) && (!data.exists()) && (root.child('rooms/' + $code).child('state/phase').val() === 'question') && (root.child('rooms/' + $code).child('state/game').val() + '_' + root.child('rooms/' + $code).child('state/round').val() === $rid) && (newData.parent().parent().parent().child('state/phase').val() === 'final')",
               ".validate": "newData.val() === true"
             },
+            "double": {
+              ".read": "(auth != null) && ((root.child('rooms/' + $code).child('slots/0').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/1').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/2').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/3').val() === auth.uid)) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000)",
+              ".write": "(auth != null) && ((root.child('rooms/' + $code).child('slots/0').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/1').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/2').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/3').val() === auth.uid)) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000) && (!data.exists()) && (newData.val() === auth.uid) && (root.child('rooms/' + $code).child('state/phase').val() === 'question') && (root.child('rooms/' + $code).child('state/game').val() + '_' + root.child('rooms/' + $code).child('state/round').val() === $rid) && (root.child('rooms/' + $code).child('rounds/' + $rid + '/question').exists()) && ((root.child('rooms/' + $code).child('meta/timer').val() === 0) || (now < root.child('rooms/' + $code).child('state/deadline').val() + 2000)) && (newData.parent().parent().parent().child('doubles/' + root.child('rooms/' + $code).child('state/game').val() + '/' + auth.uid).val() === $rid)",
+              ".validate": "newData.isString()"
+            },
             "locked": {
               ".read": "(auth != null) && ((root.child('rooms/' + $code).child('slots/0').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/1').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/2').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/3').val() === auth.uid)) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000)",
               "$uid": {
@@ -248,6 +253,15 @@
             },
             "$other": {
               ".validate": false
+            }
+          }
+        },
+        "doubles": {
+          ".read": "(auth != null) && ((root.child('rooms/' + $code).child('slots/0').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/1').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/2').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/3').val() === auth.uid)) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000)",
+          "$game": {
+            "$uid": {
+              ".write": "(auth != null) && ($uid === auth.uid) && ((root.child('rooms/' + $code).child('slots/0').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/1').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/2').val() === auth.uid) || (root.child('rooms/' + $code).child('slots/3').val() === auth.uid)) && (root.child('rooms/' + $code).child('meta/createdAt').val() > now - 86400000) && (!data.exists()) && (root.child('rooms/' + $code).child('state/game').val() + '' === $game) && (newData.parent().parent().parent().child('rounds/' + newData.val() + '/double').val() === auth.uid)",
+              ".validate": "newData.val() === root.child('rooms/' + $code).child('state/game').val() + '_' + root.child('rooms/' + $code).child('state/round').val()"
             }
           }
         },

@@ -26,6 +26,7 @@
     <header class="brand">
       <h1>Concur<span class="dot">.</span></h1>
       <p class="tagline">Think like the crowd.</p>
+      <button id="btn-sound" class="sound-toggle" type="button" aria-label="Sound on">🔊</button>
     </header>
 
     <p id="loading" class="card center">Connecting…</p>
@@ -132,7 +133,10 @@
         <button class="opt opt-d" type="button" data-i="3"><span class="letter">D</span><span class="otext"></span></button>
       </div>
       <button id="btn-lock" class="btn primary big" type="button" disabled>Lock in</button>
+      <button id="btn-double" class="btn double" type="button" hidden>⚡ Double down <small>(once per game)</small></button>
+      <p id="q-double" class="center double-note" hidden></p>
       <p id="q-locked" class="center locked"></p>
+      <p id="q-waiting" class="center waiting"></p>
       <button id="btn-force" class="btn ghost" type="button" hidden>Force reveal</button>
       <button id="btn-end-q" class="btn ghost danger-text" type="button" hidden>⏹ End game now</button>
     </section>
@@ -144,6 +148,7 @@
         <h2 id="r-text" class="question"></h2>
       </div>
       <p id="r-outcome" class="outcome"></p>
+      <p id="r-double" class="center double-note" hidden></p>
       <div id="bars" class="bars"></div>
       <div class="card">
         <h2>Scoreboard</h2>
@@ -161,6 +166,10 @@
       <div id="podium" class="podium"></div>
       <div class="card">
         <ol id="f-scores" class="scores"></ol>
+      </div>
+      <div id="awards-card" class="card" hidden>
+        <h2>Awards</h2>
+        <ul id="awards" class="awards"></ul>
       </div>
       <button id="btn-again" class="btn primary big" type="button" hidden>Play again</button>
       <p id="f-wait" class="center muted">Waiting for the host…</p>

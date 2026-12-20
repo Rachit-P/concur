@@ -15,5 +15,5 @@ const edit = (file, fn) => {
   writeFileSync(p, after);
 };
 edit('index.html', (s) => s.replace(/(href|src)="(app\.js|styles\.css|manifest\.json)"/g, `$1="$2?v=${v}"`));
-edit('app.js', (s) => s.replace(/from '\.\/(vendor\/firebase\.bundle|firebase-config|scoring)\.js'/g, `from './$1.js?v=${v}'`));
+edit('app.js', (s) => s.replace(/from '\.\/(vendor\/firebase\.bundle|firebase-config|scoring|sound)\.js'/g, `from './$1.js?v=${v}'`));
 console.log(`stamped assets with v=${v}`);

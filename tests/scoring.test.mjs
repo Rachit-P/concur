@@ -70,3 +70,58 @@ test('places: ties share a place, names never break a tie', async () => {
   assert.deepEqual(placeOf([['A', 4], ['B', 3], ['C', 2], ['D', 1]]), { A: 1, B: 2, C: 3, D: 4 });
   assert.deepEqual(placeOf([['A', 0], ['B', 0], ['C', 0]]), { A: 1, B: 1, C: 1 });
 });
+
+test('double down: +2 when the crowd agrees, nothing lost otherwise', async () => {
+  const P = (a, b, c, d) => ({ u1: a, u2: b, u3: c, u4: d });
+  const U = ['u1', 'u2', 'u3', 'u4'];
+  assert.deepEqual(scoreboard([{ picks: P(0, 0, 0, 1), double: 'u2' }], U), { u1: 1, u2: 2, u3: 1, u4: 0 });
+  assert.deepEqual(scoreboard([{ picks: P(0, 0, 0, 1), double: 'u4' }], U), { u1: 1, u2: 1, u3: 1, u4: 0 });
+  assert.deepEqual(scoreboard([{ picks: P(1, 1, 1, 1), double: 'u1' }], U), { u1: 0, u2: 0, u3: 0, u4: 0 });
+});
+
+test('streaks: count consecutive scoring rounds and report the ones the last round ended', async () => {
+  const { streaks } = await import('../public/scoring.js');
+  const P = (a, b, c) => ({ u1: a, u2: b, u3: c });
+  const U = ['u1', 'u2', 'u3'];
+  const won1and2 = { picks: P(0, 0, 1) };          // u1, u2 score
+  const won1and3 = { picks: P(0, 1, 0) };          // u1, u3 score
+  const nobody = { picks: P(2, 2, 2) };            // unanimous
+  let s = streaks([won1and2, won1and2], U);
+  assert.deepEqual(s.current, { u1: 2, u2: 2, u3: 0 });
+  assert.deepEqual(s.ended, []);
+  s = streaks([won1and2, won1and2, won1and3], U);
+  assert.deepEqual(s.current, { u1: 3, u2: 0, u3: 1 });
+  assert.deepEqual(s.ended, [{ uid: 'u2', n: 2 }]);
+  s = streaks([won1and2, won1and2, won1and3, nobody], U);
+  assert.deepEqual(s.ended, [{ uid: 'u1', n: 3 }]);  // u3 had only 1: not announced
+});
+
+test('awards: crowd whisperer, rebel, quick draw, ghost, soulmates; ties shared, all-tie skipped', async () => {
+  const { awards } = await import('../public/scoring.js');
+  const U = ['H', 'A', 'B', 'C'];
+  const R = (h, a, b, c) => {
+    const picks = {}; const at = {};
+    [['H', h], ['A', a], ['B', b], ['C', c]].forEach(([u, o], i) => { if (o !== null) { picks[u] = o; at[u] = 100 + i; } });
+    return { picks, at };
+  };
+  const rounds = [R(0, 0, 0, 1), R(2, 2, 2, 2), R(0, 0, 1, 1), R(3, 0, 1, 3), R(0, 0, 0, null)];
+  const byId = Object.fromEntries(awards(rounds, U).map((a) => [a.id, a]));
+  assert.deepEqual(byId.crowd.who, ['H']);                  // H matched the crowd in all 5
+  assert.deepEqual(byId.rebel.who, ['A', 'B', 'C']);        // one lone pick each
+  assert.deepEqual(byId.quick.who, ['H']);                  // always first to lock
+  assert.deepEqual(byId.ghost.who, ['C']);                  // missed round 5
+  assert.deepEqual(byId.soulmates.who, ['H', 'A']);         // same pick 4 times
+  // everyone equal -> award skipped
+  const flat = awards([R(1, 1, 1, 1)], U).map((a) => a.id);
+  assert.ok(!flat.includes('crowd'));
+});
+
+test('round sounds: trombone for hive mind, split, or a missed timer; silence otherwise', async () => {
+  const { roundSound } = await import('../public/scoring.js');
+  assert.equal(roundSound({ reason: 'unanimous', missed: 0, timer: 0 }), 'trombone');
+  assert.equal(roundSound({ reason: 'split', missed: 0, timer: 30 }), 'trombone');
+  assert.equal(roundSound({ reason: 'crowd', missed: 1, timer: 30 }), 'trombone');
+  assert.equal(roundSound({ reason: 'crowd', missed: 1, timer: 0 }), null);   // no timer: nobody "ran out"
+  assert.equal(roundSound({ reason: 'crowd', missed: 0, timer: 30 }), null);
+  assert.equal(roundSound({ reason: 'too_few', missed: 0, timer: 30 }), null);
+});

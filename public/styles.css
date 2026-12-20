@@ -129,3 +129,15 @@ input[type=text]:focus, select:focus { outline: 3px solid #a78bfa; border-color:
 #loading { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .btn.ghost.danger-text { color: #fecaca; border: 2px solid rgba(254,202,202,.5); }
+.brand { position: relative; }
+.sound-toggle { position: absolute; top: 4px; right: 0; background: rgba(255,255,255,.15); border: 0; border-radius: 999px; width: 40px; height: 40px; font-size: 1.2rem; cursor: pointer; }
+.waiting { color: var(--muted); font-size: .95rem; min-height: 1.2em; margin-top: -4px; }
+.btn.double { background: linear-gradient(135deg, #f59e0b, #ef4444); color: #fff; font-weight: 900; }
+.btn.double small { font-weight: 600; opacity: .85; }
+.double-note { font-weight: 800; color: #b45309; background: rgba(245,158,11,.14); border-radius: 12px; padding: 8px 12px; }
+.score-row .streak { font-size: .9rem; font-weight: 900; color: #ea580c; }
+.awards { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.award { display: grid; grid-template-columns: 40px 1fr; align-items: center; gap: 2px 8px; padding: 10px 12px; border-radius: 12px; background: rgba(124,58,237,.08); }
+.award .aemoji { grid-row: span 2; font-size: 1.8rem; text-align: center; }
+.award .atitle { font-weight: 900; }
+.award .awho { color: var(--muted); font-weight: 700; overflow-wrap: anywhere; }

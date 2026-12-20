@@ -773,3 +773,49 @@ test('new decks (corporate / couple / popfood): own options only, type must matc
   await assertSucceeds(upd('host', qPayload({ qid: 'f001', type: 'popfood', options: F }, 3, { 'rooms/ABCDE/used/f001': true })));
   await assertFails(db('host').ref('rooms/ABCDE/used/x001').set(true));
 });
+
+// =====================================================================
+// Double down
+// =====================================================================
+const dd = (uid, rid = '1_1', game = 1, code = 'ABCDE') => ({
+  [`rooms/${code}/rounds/${rid}/double`]: uid,
+  [`rooms/${code}/doubles/${game}/${uid}`]: rid,
+});
+
+test('double down: first come first served, once per game, only during the question', async () => {
+  await seedQuestion('ABCDE', { timer: 0 });
+  await assertFails(db('p1').ref('rooms/ABCDE/rounds/1_1/double').set('p1'));   // both parts needed
+  await assertFails(db('p1').ref('rooms/ABCDE/doubles/1/p1').set('1_1'));
+  await assertFails(upd('p1', dd('p2')));                                        // not for someone else
+  await assertFails(upd('outsider', dd('outsider')));                            // members only
+  await assertFails(upd('p1', { ...dd('p1'), 'rooms/ABCDE/doubles/1/p1': '1_2' })); // must point at this round
+  await assertSucceeds(upd('p1', dd('p1')));
+  await assertFails(upd('p2', dd('p2')));                                        // round already taken
+  await assertFails(db('p1').ref('rooms/ABCDE/rounds/1_1/double').remove());     // cannot undo
+  await assertFails(db('p1').ref('rooms/ABCDE/doubles/1/p1').remove());
+  await assertSucceeds(read('p2', 'rooms/ABCDE/rounds/1_1/double'));             // everyone sees who doubled
+  await assertSucceeds(read('p2', 'rooms/ABCDE/doubles'));
+  // next round: p1 already used theirs this game, p2 may
+  await admin(async (d) => {
+    await d.ref('rooms/ABCDE/state').update({ round: 2 });
+    await d.ref('rooms/ABCDE/rounds/1_2/question').set({ qid: 'o002', type: 'opinion', options: BANK.opinion.o002.o, at: Date.now() });
+  });
+  await assertFails(upd('p1', dd('p1', '1_2')));
+  await assertSucceeds(upd('p2', dd('p2', '1_2')));
+  // results phase: too late
+  await admin((d) => d.ref('rooms/ABCDE/state').update({ round: 3, phase: 'results' }));
+  await admin((d) => d.ref('rooms/ABCDE/rounds/1_3/question').set({ qid: 'o001', type: 'opinion', options: OPTS, at: Date.now() }));
+  await assertFails(upd('p3', dd('p3', '1_3')));
+});
+
+test('double down: a new game gives everyone a fresh one; the timer closes it', async () => {
+  await seedQuestion('ABCDE', { timer: 20, deadline: Date.now() - 5000 });       // time is up
+  await assertFails(upd('p1', dd('p1')));
+  await seedQuestion('FGHJK', { timer: 0 });
+  await admin(async (d) => {
+    await d.ref('rooms/FGHJK/state/game').set(2);
+    await d.ref('rooms/FGHJK/doubles/1/p1').set('1_1');                          // used in game 1
+    await d.ref('rooms/FGHJK/rounds/2_1/question').set({ qid: 'o001', type: 'opinion', options: OPTS, at: Date.now() });
+  });
+  await assertSucceeds(upd('p1', dd('p1', '2_1', 2, 'FGHJK')));
+});

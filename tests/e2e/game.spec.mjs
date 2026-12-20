@@ -16,7 +16,7 @@ const EXPECTED = [
   { Host: 1, Asha: 1, Bilal: 1, Chitra: 0 },
   { Host: 1, Asha: 1, Bilal: 1, Chitra: 0 },
   { Host: 1, Asha: 1, Bilal: 1, Chitra: 0 },
-  { Host: 2, Asha: 1, Bilal: 1, Chitra: 1 },
+  { Host: 2, Asha: 1, Bilal: 1, Chitra: 2 },     // Chitra doubled down in round 4: +2
 ];
 
 let env;
@@ -175,6 +175,7 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
       await expect(pg.locator('#btn-lock')).toHaveText('🔒 Locked in');
     }
     await expect(host.page.locator('#q-locked')).toHaveText('🔒 3 of 4 locked in');
+    await expect(host.page.locator('#q-waiting')).toHaveText('Waiting for: Chitra');
 
     // picks are hidden until the reveal, even from the host; no result UI anywhere
     await assertFails(as(uids[0]).ref(`rooms/${code}/rounds/${rid}/picks/${uids[1]}`).once('value'));
@@ -189,6 +190,17 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
       [`rooms/${code}/rounds/${rid}/locked/${uids[1]}`]: true,
     }));
 
+    // round 4: Chitra doubles down first; nobody else can double this question
+    if (r === 3) {
+      await chitra.page.click('#btn-double');
+      await expect(chitra.page.locator('#q-double')).toHaveText('⚡ You doubled down: 2 points if the crowd agrees');
+      await expect(host.page.locator('#q-double')).toHaveText('⚡ Chitra doubled down this round');
+      await expect(host.page.locator('#btn-double')).toBeHidden();
+      await assertFails(as(uids[1]).ref().update({
+        [`rooms/${code}/rounds/${rid}/double`]: uids[1], [`rooms/${code}/doubles/1/${uids[1]}`]: rid,
+      }));
+    }
+    const soundsBefore = Number(await host.page.locator('body').getAttribute('data-sound-count') || 0);
     // last player locks in -> host auto-reveals
     await players[3].page.click(`#options .opt[data-i="${picks[3]}"]`);
     await players[3].page.click('#btn-lock');
@@ -198,6 +210,13 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
       await expect(p.page.locator('#r-outcome')).toHaveAttribute('data-reason', reason);
       await expect.poll(() => scoresOn(p.page), { message: `${p.label} scoreboard after round ${r + 1}` }).toEqual(EXPECTED[r]);
     }
+    // sad trombone on a hive mind or a split crowd; silence on a crowd win
+    if (reason === 'unanimous' || reason === 'split') {
+      for (const p of players) await expect(p.page.locator('body')).toHaveAttribute('data-last-sound', 'trombone');
+    }
+    await expect.poll(async () => Number(await host.page.locator('body').getAttribute('data-sound-count') || 0))
+      .toBe(soundsBefore + (reason === 'crowd' ? 0 : 1));
+    if (r === 3) await expect(host.page.locator('#r-double')).toHaveText('⚡ Chitra doubled down: +2!');
     const stored = await adminGet(`rooms/${code}/rounds/${rid}/picks/${uids[1]}/option`);
     expect(stored).toBe(picks[1]);
 
@@ -214,6 +233,9 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
 
   // round 5 starts; finish quickly with everyone picking and check the final screen renders on all devices
   for (const p of players) await expect(p.page.locator('#q-round')).toHaveText('Round 5 of 5');
+  await expect(chitra.page.locator('#btn-double')).toBeHidden();               // used once this game
+  await expect(chitra.page.locator('#q-double')).toHaveText('Your double down is used for this game');
+  await expect(asha.page.locator('#btn-double')).toBeVisible();
   for (const p of players) {
     await expect(p.page.locator('#options .opt[data-i="0"] .otext')).not.toHaveText('');
     await p.page.click('#options .opt[data-i="0"]');
@@ -225,7 +247,14 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
     await expect(p.page.locator('#screen-final')).toBeVisible();
     await expect.poll(() => scoresOn(p.page)).toEqual(EXPECTED[3]);
   }
-  await expect(host.page.locator('#podium .step-1 .pname')).toHaveText('Host');
+  // Host and Chitra tie on 2 points: both 1st
+  await expect(host.page.locator('#podium .step[data-place="1"]')).toContainText('Host');
+  await expect(host.page.locator('#podium .step[data-place="1"]')).toContainText('Chitra');
+  // the dhol plays on the final screen; awards are shown
+  for (const p of players) await expect(p.page.locator('body')).toHaveAttribute('data-last-sound', 'dhol');
+  await expect(host.page.locator('#awards li[data-award="crowd"]')).toContainText('Host');
+  await expect(host.page.locator('#awards li[data-award="soulmates"]')).toContainText('Host');
+  await expect(host.page.locator('#awards li[data-award="soulmates"]')).toContainText('Asha');
 
   // --- play again: everyone back in the lobby for game 2 (scores reset)
   await host.page.click('#btn-again');
@@ -288,7 +317,10 @@ test('End game now (host only)', async ({ browser }) => {
   await expect(arun.page.locator('#set-timer')).toHaveValue('0');
   await host.page.click('#btn-start');
 
-  // round 1: Hema + Arun pick A, Bela picks B -> Hema and Arun score
+  // round 1: Hema + Arun pick A, Bela picks B -> Hema and Arun score; Bela doubled down and misses
+  await expect(bela.page.locator('#options .opt[data-i="0"] .otext')).not.toHaveText('');
+  await bela.page.click('#btn-double');
+  await expect(arun.page.locator('#btn-double')).toBeHidden();
   for (const [p, opt] of [[host, 0], [arun, 0], [bela, 1]]) {
     await expect(p.page.locator('#options .opt[data-i="0"] .otext')).not.toHaveText('');
     await p.page.click(`#options .opt[data-i="${opt}"]`);
@@ -296,6 +328,7 @@ test('End game now (host only)', async ({ browser }) => {
   }
   for (const p of trio) await expect(p.page.locator('#r-outcome')).toHaveAttribute('data-reason', 'crowd');
   await expect(arun.page.locator('#btn-end-r')).toBeHidden(); // players cannot end the game
+  await expect(arun.page.locator('#r-double')).toHaveText('⚡ Bela doubled down… and missed');
   await host.page.click('#btn-next');
 
   // round 2: Bela locks in, then the host ends the game before the reveal -> round 2 never scores

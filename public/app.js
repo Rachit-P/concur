@@ -8,7 +8,8 @@ import {
   query, orderByValue, limitToFirst, connectDatabaseEmulator, goOnline,
 } from './vendor/firebase.bundle.js';
 import { firebaseConfig, recaptchaSiteKey, recaptchaType } from './firebase-config.js';
-import { scoreRound, scoreboard, withPlaces } from './scoring.js';
+import { scoreRound, scoreboard, withPlaces, streaks, awards, roundSound } from './scoring.js';
+import { playTrombone, playDhol, isMuted, setMuted } from './sound.js';
 
 // ---------- constants ----------
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -125,7 +126,9 @@ let waitUnsub = null;
 const S = {
   meta: null, slots: {}, players: {}, presence: {}, state: null, requests: {}, used: {},
   question: null, locked: {}, myPick: null, picks: {}, // current round
-  finished: new Map(),       // rid -> {uid: option}
+  double: null,              // uid who doubled down on the current round
+  myDouble: null,            // rid where I used my double down this game (or null)
+  finished: new Map(),       // rid -> { picks: {uid: option}, at: {uid: ms}, double: uid|null }
 };
 let bank = null;             // question bank cache
 let selected = null;         // option index selected (not yet locked)
@@ -139,6 +142,13 @@ let lastCelebrated = null;   // room-scoped key of the last confetti (rid alone 
 let leaving = false;         // our own "leave" write is in flight: our seat vanishing is not a kick
 let bankRetry = null;        // timer for re-loading the question bank after a failure
 let bankDelay = 2000;
+let pendingSound = null;     // room:rid of a round we just saw being revealed (play its cue once)
+let lastStreakToast = null;  // room:rid whose ended streaks were announced
+const STREAK_LINES = [
+  (n, k) => `${n}'s 🔥${k} streak? It's done bro 💀`,
+  (n, k) => `${n}'s 🔥${k} streak just got cooked. It's done bro.`,
+  (n, k) => `RIP ${n}'s 🔥${k} streak. It's done bro 🪦`,
+];
 
 const rid = (game, round) => `${game}_${round}`;
 const isHost = () => S.meta && S.meta.hostUid === me;
@@ -359,6 +369,7 @@ async function cancelWait() {
 
 // Leave the current room/waiting state completely: listeners, timers, cached state, session, URL.
 function exitRoom() {
+  pendingSound = null;
   // drop the queued "offline" write so it can never touch this room after we have left it
   if (code && me) onDisconnect(ref(db, `rooms/${code}/presence/${me}`)).cancel().catch(() => {});
   unsubscribeAll();
@@ -369,7 +380,7 @@ function exitRoom() {
   clearInterval(timerInterval); timerInterval = null;
   clearTimeout(finishedRetry); finishedRetry = null;
   Object.assign(S, { meta: null, slots: {}, players: {}, presence: {}, state: null, requests: {}, used: {},
-    question: null, locked: {}, myPick: null, picks: {} });
+    question: null, locked: {}, myPick: null, picks: {}, double: null, myDouble: null });
   S.finished = new Map();
   revealing = false; revealRetryAt = 0; selected = null; leaving = false;
   clearTimeout(bankRetry); bankRetry = null;
@@ -397,7 +408,7 @@ function enterRoom(c) {
   code = c;
   unsubscribeAll();
   Object.assign(S, { meta: null, slots: {}, players: {}, presence: {}, state: null, requests: {}, used: {},
-    question: null, locked: {}, myPick: null, picks: {} });
+    question: null, locked: {}, myPick: null, picks: {}, double: null, myDouble: null });
   S.finished = new Map();
   const url = new URL(location.href);
   if (url.searchParams.get('room') !== c) { url.searchParams.set('room', c); history.replaceState(null, '', url); }
@@ -469,9 +480,11 @@ function onState(v) {
     roundUnsubs = [];
     roundKey = key;
     selected = null;
-    S.question = null; S.locked = {}; S.myPick = null; S.picks = {};
+    S.question = null; S.locked = {}; S.myPick = null; S.picks = {}; S.double = null; S.myDouble = null;
     if (v.round > 0) {
       const base = `rooms/${code}/rounds/${key}`;
+      roundUnsubs.push(onValue(ref(db, base + '/double'), (s) => { S.double = s.val(); render(); }, () => {}));
+      roundUnsubs.push(onValue(ref(db, `rooms/${code}/doubles/${v.game}/${me}`), (s) => { S.myDouble = s.val(); render(); }, () => {}));
       roundUnsubs.push(onValue(ref(db, base + '/question'), (s) => { S.question = s.val(); render(); }));
       roundUnsubs.push(onValue(ref(db, base + '/locked'), (s) => { S.locked = s.val() || {}; render(); hostTick(); }));
       roundUnsubs.push(onValue(ref(db, `${base}/picks/${me}`), (s) => { S.myPick = s.val(); render(); }));
@@ -479,6 +492,9 @@ function onState(v) {
   }
   if (!prev || prev.game !== v.game) S.finished = new Map();
   if (v.phase === 'results' || v.phase === 'final') revealing = false;
+  // audio cues only for transitions we watched live (not when rejoining an old screen)
+  if (prev && prev.phase === 'question' && v.phase === 'results' && prev.round === v.round) pendingSound = `${code}:${key}`;
+  if (prev && prev.phase !== 'final' && v.phase === 'final') playDhol();
   refreshFinished().then(render);
   render();
 }
@@ -495,10 +511,16 @@ async function refreshFinished() {
   for (let r = 1; r <= done; r++) {
     const k = rid(st.game, r);
     if (S.finished.has(k)) continue;
-    jobs.push(get(ref(db, `rooms/${code}/rounds/${k}/picks`)).then((s) => {
-      const picks = {};
-      s.forEach((c) => { const o = c.val() && c.val().option; if (Number.isInteger(o)) picks[c.key] = o; });
-      if (code === roomAtStart && S.finished === map) map.set(k, picks);
+    jobs.push(Promise.all([
+      get(ref(db, `rooms/${code}/rounds/${k}/picks`)),
+      get(ref(db, `rooms/${code}/rounds/${k}/double`)),
+    ]).then(([s, d]) => {
+      const picks = {}, at = {};
+      s.forEach((c) => {
+        const v = c.val() || {};
+        if (Number.isInteger(v.option)) { picks[c.key] = v.option; if (typeof v.at === 'number') at[c.key] = v.at; }
+      });
+      if (code === roomAtStart && S.finished === map) map.set(k, { picks, at, double: d.val() || null });
     }).catch(() => { failed = true; }));
   }
   await Promise.all(jobs);
@@ -507,11 +529,17 @@ async function refreshFinished() {
   }
 }
 
-function totals() {
+// Revealed rounds of the current game, in round order.
+function gameRounds() {
   const st = S.state;
-  const rounds = [];
-  if (st) for (const [k, picks] of S.finished) if (k.startsWith(st.game + '_')) rounds.push({ picks });
-  return scoreboard(rounds, slotUids());
+  if (!st) return [];
+  return [...S.finished.entries()]
+    .filter(([k]) => k.startsWith(st.game + '_'))
+    .sort((a, b) => Number(a[0].split('_')[1]) - Number(b[0].split('_')[1]))
+    .map(([, e]) => e);
+}
+function totals() {
+  return scoreboard(gameRounds(), slotUids());
 }
 
 // ---------- rendering ----------
@@ -624,6 +652,15 @@ function renderQuestion() {
   lb.textContent = lockedIn ? '🔒 Locked in' : 'Lock in';
   const nLocked = slotUids().filter((u) => S.locked[u]).length;
   $('q-locked').textContent = `🔒 ${nLocked} of ${slotUids().length} locked in`;
+  const waiting = slotUids().filter((u) => !S.locked[u]).map(nameOf);
+  $('q-waiting').textContent = waiting.length && q ? `Waiting for: ${waiting.join(', ')}` : '';
+  // double down: one per question (first come, first served), one per player per game
+  const canDouble = !!q && !S.double && !S.myDouble;
+  show($('btn-double'), canDouble);
+  const note = $('q-double');
+  if (S.double) note.textContent = S.double === me ? '⚡ You doubled down: 2 points if the crowd agrees' : `⚡ ${nameOf(S.double)} doubled down this round`;
+  else if (S.myDouble) note.textContent = 'Your double down is used for this game';
+  show(note, !!(S.double || S.myDouble));
   show($('btn-force'), isHost());
   show($('btn-end-q'), isHost());
   $('btn-force').disabled = nLocked < 2 || revealing;
@@ -686,13 +723,17 @@ function placedRows(tot) {
 function renderScores(list, tot) {
   clear(list);
   const rows = placedRows(tot);
+  const streakNow = streaks(gameRounds(), slotUids()).current;
   for (const [uid, score, place] of rows) {
     const li = el('li', 'score-row' + (isOnline(uid) ? '' : ' offline') + (uid === me ? ' me' : ''));
     li.dataset.uid = uid;
     li.dataset.name = nameOf(uid);
     li.dataset.score = String(score);
     li.dataset.place = String(place);
-    li.append(el('span', 'place', String(place)), el('span', 'pname', nameOf(uid)), el('span', 'pts', String(score)));
+    li.append(el('span', 'place', String(place)), el('span', 'pname', nameOf(uid)));
+    const run = streakNow[uid] || 0;
+    if (run >= 2) { const b = el('span', 'streak', `🔥${run}`); li.dataset.streak = String(run); li.append(b); }
+    li.append(el('span', 'pts', String(score)));
     list.append(li);
   }
   return rows;
@@ -708,16 +749,36 @@ function renderResults() {
   const picks = S.finished.get(k);
   const bars = $('bars');
   if (!picks || !q) {
+    show($('r-double'), false);
     $('r-outcome').textContent = 'Revealing…';
     clear(bars);
     show($('btn-next'), false);
     show($('btn-end-r'), false);
     return;
   }
-  const res = scoreRound(picks);
+  const entry = picks;
+  const res = scoreRound(entry.picks);
   $('r-outcome').textContent = outcomeText(res, q);
+  const dn = $('r-double');
+  if (entry.double) dn.textContent = res.winners.includes(entry.double)
+    ? `⚡ ${nameOf(entry.double)} doubled down: +2!` : `⚡ ${nameOf(entry.double)} doubled down… and missed`;
+  show(dn, !!entry.double);
+  const roomKey = `${code}:${k}`;
+  if (pendingSound === roomKey) {
+    pendingSound = null;
+    const missed = slotUids().filter((u) => !(u in entry.picks)).length;
+    if (roundSound({ reason: res.reason, missed, timer: S.meta.timer }) === 'trombone') playTrombone();
+  }
+  if (lastStreakToast !== roomKey) {
+    lastStreakToast = roomKey;
+    const ended = streaks(gameRounds(), slotUids()).ended;
+    if (ended.length) {
+      const line = STREAK_LINES[randomInt(STREAK_LINES.length)];
+      toast(ended.map(({ uid, n }) => line(nameOf(uid), n)).join('  '));
+    }
+  }
   $('r-outcome').dataset.reason = res.reason;
-  const total = Object.keys(picks).length || 1;
+  const total = Object.keys(entry.picks).length || 1;
   const barKey = `${code}:${k}`;
   if (bars.dataset.rid !== barKey) {
     clear(bars);
@@ -731,7 +792,7 @@ function renderResults() {
       const track = el('div', 'bar-track');
       const fill = el('div', 'bar-fill');
       track.append(fill);
-      const who = el('div', 'who', Object.entries(picks).filter(([, o]) => o === i).map(([u]) => nameOf(u)).join(', '));
+      const who = el('div', 'who', Object.entries(entry.picks).filter(([, o]) => o === i).map(([u]) => (u === entry.double ? '⚡' : '') + nameOf(u)).join(', '));
       row.append(head, track, who);
       bars.append(row);
       requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = `${(res.counts[i] / total) * 100}%`; }));
@@ -769,6 +830,17 @@ function renderFinal() {
   const mine = rows.find((r) => r[0] === me);
   if (mine && mine[2] === 1 && mine[1] > 0 && lastCelebrated !== k) { lastCelebrated = k; confetti(); }
   show($('f-early'), S.state.early === true);
+  const aw = awards(gameRounds(), slotUids());
+  const al = $('awards');
+  clear(al);
+  for (const a of aw) {
+    const li = el('li', 'award');
+    li.dataset.award = a.id;
+    li.append(el('span', 'aemoji', a.emoji), el('span', 'atitle', a.title),
+      el('span', 'awho', `${a.who.map(nameOf).join(' & ')} · ${a.detail}`));
+    al.append(li);
+  }
+  show($('awards-card'), aw.length > 0);
   show($('btn-again'), isHost());
   show($('btn-close2'), isHost());
   show($('btn-leave2'), !isHost());
@@ -907,6 +979,23 @@ async function playAgain() {
 }
 
 // ---------- player actions ----------
+async function doubleDown() {
+  if (!code || !S.state || S.state.phase !== 'question' || !S.question || S.double || S.myDouble) return;
+  const k = rid(S.state.game, S.state.round);
+  $('btn-double').disabled = true;
+  try {
+    // both halves in one write: the rules check one per question and one per player per game
+    await update(ref(db), {
+      [`rooms/${code}/rounds/${k}/double`]: me,
+      [`rooms/${code}/doubles/${S.state.game}/${me}`]: k,
+    });
+  } catch {
+    toast(S.double ? `${nameOf(S.double)} got there first!` : 'Too late to double down.');
+  } finally {
+    $('btn-double').disabled = false;
+    render();
+  }
+}
 async function lockIn() {
   if (selected === null || !S.question || S.state.phase !== 'question') return;
   const k = rid(S.state.game, S.state.round);
@@ -1003,6 +1092,11 @@ $('btn-cancel-wait').addEventListener('click', cancelWait);
 $('btn-share').addEventListener('click', share);
 $('btn-start').addEventListener('click', startGame);
 $('btn-lock').addEventListener('click', lockIn);
+$('btn-double').addEventListener('click', doubleDown);
+const soundBtn = $('btn-sound');
+const paintSound = () => { soundBtn.textContent = isMuted() ? '🔇' : '🔊'; soundBtn.setAttribute('aria-label', isMuted() ? 'Sound off' : 'Sound on'); };
+paintSound();
+soundBtn.addEventListener('click', () => { setMuted(!isMuted()); paintSound(); });
 $('btn-force').addEventListener('click', () => {
   if (slotUids().filter((u) => S.locked[u]).length >= 2) reveal();
 });

@@ -334,6 +334,32 @@ const pickWindow = and(
   `${R}.child('rounds/' + $rid + '/question').exists()`,
   timerOk
 );
+// Double down: one player per question (first come, first served) and one per player per game.
+// rounds/$rid/double = uid, written together with doubles/{game}/{uid} = $rid.
+const doubleWrite = and(
+  signedIn, isMember, notExpired,
+  '!data.exists()',
+  'newData.val() === auth.uid',
+  `${phase} === 'question'`,
+  `${currentRid} === $rid`,
+  `${R}.child('rounds/' + $rid + '/question').exists()`,
+  timerOk,
+  `${up(3)}.child('doubles/' + ${R}.child('state/game').val() + '/' + auth.uid).val() === $rid`
+);
+const doubles = {
+  '.read': memberRead,
+  $game: {
+    $uid: {
+      '.write': and(
+        signedIn, '$uid === auth.uid', isMember, notExpired,
+        '!data.exists()',
+        `${R}.child('state/game').val() + '' === $game`,
+        `${up(3)}.child('rounds/' + newData.val() + '/double').val() === auth.uid`
+      ),
+      '.validate': `newData.val() === ${currentRid}`,
+    },
+  },
+};
 const picksReadable = and(
   or(`${currentRid} !== $rid`, `${phase} === 'results'`, `${phase} === 'final'`),
   // a round abandoned by "End game now" was never revealed: its picks stay private forever
@@ -348,6 +374,7 @@ const rounds = {
       '.write': and(hostAlive, '!data.exists()', `${phase} === 'question'`, `${currentRid} === $rid`, `${up(3)}.child('state/phase').val() === 'final'`),
       '.validate': 'newData.val() === true',
     },
+    double: { '.read': memberRead, '.write': doubleWrite, '.validate': 'newData.isString()' },
     locked: {
       '.read': memberRead,
       $uid: {
@@ -448,6 +475,7 @@ const rules = {
         state,
         used,
         rounds,
+        doubles,
       }),
     },
   }),
