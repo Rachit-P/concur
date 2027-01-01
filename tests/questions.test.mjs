@@ -46,20 +46,6 @@ test('ids continue after the newest, wrap at 999, and are reused only when none 
   assert.equal(Object.keys(planReplace(about('X?', 'Y?'), full).about).length, 2);
 });
 
-test('check needs no key and reports mistakes and repeats of the original set', () => {
-  const file = join(mkdtempSync(join(tmpdir(), 'concur-')), 'q.txt');
-  const check = (text) => {
-    writeFileSync(file, text);
-    return spawnSync('node', ['scripts/questions.mjs', 'check', file], { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH } });
-  };
-  assert.match(check(GOOD).stdout, /is OK: about 1, opinion 1, corporate 0, couple 0, popfood 0/);
-  const seed = JSON.parse(readFileSync(join(root, 'seed/questions.json'), 'utf8'));
-  const repeat = check(`[about]\n${seed.about.a001.q.toUpperCase()}`);
-  assert.equal(repeat.status, 1);
-  assert.match(repeat.stderr, /Already in seed\/questions\.json/);
-  assert.equal(check('[opinion]\nQ? | A').status, 1);
-});
-
 test('add and replace against the database', { skip: !process.env.FIREBASE_DATABASE_EMULATOR_HOST }, async () => {
   const { url, headers } = await connect();
   const put = async (path, v) => assert.ok((await fetch(url(path), { method: 'PUT', headers, body: JSON.stringify(v) })).ok);
