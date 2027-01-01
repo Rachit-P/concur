@@ -66,7 +66,10 @@ The dev server only adds the local emulator origins to the CSP; the published `i
 
 ## Updating
 - **Code:** edit files → `git commit -am "update" && git push` (GitHub Actions redeploys automatically).
-- **Questions:** edit `seed/questions.json` → `node tests/validate-questions.mjs` → `npm run seed` (no redeploy needed).
+- **Questions, from GitHub:** edit `seed/new-questions.txt` on `main` (the file explains the format), then run one of these from the Actions tab. No redeploy needed; open phones get the new questions by themselves.
+  - **Questions: add** keeps the old questions and adds the new ones (repeats are skipped).
+  - **Questions: replace all** deletes every old question and keeps only the file's. The old ones are saved on the run's summary page. It refuses to run while a game is being played. A deck left empty can't be chosen in the lobby.
+- **Questions, back to the original set:** edit `seed/questions.json` → `node tests/validate-questions.mjs` → `npm run seed`. This overwrites anything added or replaced from GitHub.
 - **Rules:** edit `rules/build-rules.mjs` → `node rules/build-rules.mjs` → `npm run test:emu` → `firebase deploy --only database`.
 
 ## Emergency stop
@@ -78,7 +81,7 @@ Two buttons: **Game offline** and **Game online** (Actions → pick one → Run 
 database's current rules, changes them only if needed (offline = nobody can read or write; online = the real
 `database.rules.json`), then switches the website (a "game is offline" page, or the game itself).
 
-One-time setup: a Firebase service-account key stored encrypted in GitHub under the name `FIREBASE_SERVICE_ACCOUNT`
+One-time setup (also used by the two **Questions** buttons, see Updating): a Firebase service-account key stored encrypted in GitHub under the name `FIREBASE_SERVICE_ACCOUNT`
 (Settings → Secrets and variables → Actions → New repository Secret). The key lives only there, never in the repo or in chat. The
 account needs the role "Firebase Realtime Database Admin" and nothing else. Pages must be enabled with
 Source: GitHub Actions. A push to `main` always publishes the game page again; it does not touch the database.

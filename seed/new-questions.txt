@@ -1,0 +1,23 @@
+# New questions for the game. Edit this file on GitHub (pencil icon), commit to main, then open
+# Actions and run one of:
+#   "Questions: add"          keeps the old questions and adds these (repeats are skipped)
+#   "Questions: replace all"  DELETES every old question and keeps only these
+#
+# One question per line, under its deck. Lines starting with # are ignored.
+# [about] = just the question; the players are the options.
+# Every other deck = the question, then exactly 4 options, separated by |
+# Limits: 150 characters per question, 40 per option.
+#
+# Example (remove the # to use it):
+# [opinion]
+# Best rainy-day snack? | Pakora | Maggi | Bhutta | Samosa
+
+[about]
+
+[opinion]
+
+[corporate]
+
+[couple]
+
+[popfood]

@@ -378,6 +378,14 @@ test('End game now (host only)', async ({ browser }) => {
   for (const p of trio) await p.page.click('#btn-home');
   await host.page.click('#btn-create');
   await expect(host.page.locator('#screen-lobby')).toBeVisible();
+  // questions changed from GitHub reach open phones live: an emptied deck can't be chosen until it is filled again
+  const couple = host.page.locator('#set-deck option[value="couple"]');
+  const setCouple = (v) => env.withSecurityRulesDisabled((ctx) => ctx.database(DBURL).ref('questionBank/couple').set(v));
+  await expect(couple).toBeEnabled();
+  await setCouple(null);
+  await expect(couple).toBeDisabled();
+  await setCouple(BANK.couple);
+  await expect(couple).toBeEnabled();
   const code2 = (await host.page.locator('#lobby-code').textContent()).trim();
   expect(code2).not.toBe(code);
   for (const p of [arun, bela]) {

@@ -144,6 +144,7 @@ let roundKey = null;
 let finishedRetry = null;    // timer for re-fetching revealed picks
 let lastCelebrated = null;   // room-scoped key of the last confetti (rid alone repeats across rooms)
 let leaving = false;         // our own "leave" write is in flight: our seat vanishing is not a kick
+let bankLoad = null;         // promise of the live question bank listener
 let bankRetry = null;        // timer for re-loading the question bank after a failure
 let bankDelay = 2000;
 let pendingSound = null;     // room:rid of a round we just saw being revealed (play its cue once)
@@ -458,20 +459,21 @@ function setupPresence() {
   unsubs.push(() => { if (presenceUnsub) { presenceUnsub(); presenceUnsub = null; } });
 }
 
-async function loadBank() {
-  if (bank) return;
-  try {
-    bank = (await get(ref(db, 'questionBank'))).val() || {};
-    bankDelay = 2000;
-    render();
-  } catch (e) {
+// The bank stays live, so questions added or replaced from GitHub reach open phones without a reload.
+// Resolves once the questions are here (or the load failed; it then retries by itself).
+function loadBank() {
+  bankLoad ||= new Promise((resolve, reject) => {
+    onValue(ref(db, 'questionBank'), (s) => { bank = s.val() || {}; bankDelay = 2000; render(); resolve(); }, reject);
+  }).catch((e) => {
+    bankLoad = null;
     console.warn('bank load failed', e);
     if (bankDelay === 2000) toast('Could not load questions. Retrying…');
     if (!bankRetry && code) {
       bankRetry = setTimeout(() => { bankRetry = null; if (code) loadBank(); }, bankDelay);
       bankDelay = Math.min(bankDelay * 2, 30000);
     }
-  }
+  });
+  return bankLoad;
 }
 
 // round-level listeners (re-created whenever the round changes)
@@ -622,6 +624,8 @@ function renderLobby() {
     s.disabled = !host;
     if (document.activeElement !== s) s.value = String(S.meta[key]);
   }
+  // a deck without questions cannot be chosen
+  for (const o of $('set-deck').options) o.disabled = o.value !== 'mixed' && !!bank && !deckHasQuestions(o.value);
   show($('btn-start'), host);
   show($('btn-close'), host);
   show($('btn-leave'), !host);
@@ -921,12 +925,13 @@ async function saveSetting(key, value) {
   await update(ref(db), { [`rooms/${code}/meta/${key}`]: value }).catch(() => toast('Could not save setting.'));
 }
 
+const deckHasQuestions = (t) => !!(bank && bank[t] && Object.keys(bank[t]).length);
 function pickQuestion() {
   const deck = S.meta.deck;
-  // Mixed: a random deck each round, among the decks that have questions
-  const live = DECKS.filter((t) => bank && bank[t] && Object.keys(bank[t]).length);
+  // Mixed (or a deck that has lost its questions): a random deck each round, among those that have some
+  const live = DECKS.filter(deckHasQuestions);
   if (!live.length) return { type: null, qid: null, needReset: false };
-  const type = deck === 'mixed' ? live[randomInt(live.length)] : deck;
+  const type = live.includes(deck) ? deck : live[randomInt(live.length)];
   let ids = Object.keys((bank && bank[type]) || {});
   const fresh = ids.filter((id) => !S.used[id]);
   return { type, qid: (fresh.length ? fresh : ids)[randomInt((fresh.length ? fresh : ids).length)], needReset: !fresh.length };
