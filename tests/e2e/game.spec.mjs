@@ -120,7 +120,7 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
     await req(p.label).getByRole('button', { name: /Admit/ }).click();
     await expect(p.page.locator('#screen-lobby')).toBeVisible();
   }
-  await expect(host.page.locator('#player-count')).toHaveText('(4/4)');
+  await expect(host.page.locator('#player-count')).toHaveText('(4/12)');
 
   // --- banned troll can never request again (wait out the 10 s rate limit so only the ban applies)
   await troll.page.waitForTimeout(10500);
@@ -143,7 +143,15 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
   await late.page.fill('#join-pin', pin);
   await late.page.click('#btn-join');
   await expect(late.page.locator('#screen-wait')).toBeVisible({ timeout: 30000 });
+  // fill the 8 remaining seats for a moment: a full room cannot admit anyone
+  const fill = (on) => env.withSecurityRulesDisabled((ctx) => ctx.database(DBURL).ref(`rooms/${code}`).update(
+    Object.fromEntries([4, 5, 6, 7, 8, 9, 10, 11].flatMap((s) => [
+      [`slots/${s}`, on ? `filler${s}` : null], [`players/filler${s}`, on ? { name: `Filler ${s}`, joinedAt: 1 } : null]]))));
+  await fill(true);
+  await expect(host.page.locator('#player-count')).toHaveText('(12/12)');
   await expect(req('Late').getByRole('button', { name: /Admit/ })).toBeDisabled();
+  await fill(false);
+  await expect(host.page.locator('#player-count')).toHaveText('(4/12)');
 
   // --- settings: 5 rounds, timer off; start
   await host.page.selectOption('#set-rounds', '5');
@@ -263,17 +271,17 @@ test('4 players: PIN room, approval, ban, 4 forced rounds, privacy, refresh, CSP
   // Chitra leaves in the lobby -> her seat is freed (not banned)
   await chitra.page.click('#btn-leave');
   await expect(chitra.page.locator('#screen-home')).toBeVisible();
-  await expect(host.page.locator('#player-count')).toHaveText('(3/4)');
+  await expect(host.page.locator('#player-count')).toHaveText('(3/12)');
   expect(await adminGet(`rooms/${code}/banned/${uids[3]}`)).toBeNull();
   // the late player, still pending from before, is admitted into the free seat
   await req('Late').getByRole('button', { name: /Admit/ }).click();
   await expect(late.page.locator('#screen-lobby')).toBeVisible();
-  await expect(host.page.locator('#player-count')).toHaveText('(4/4)');
+  await expect(host.page.locator('#player-count')).toHaveText('(4/12)');
   // "Remove" frees Late's seat WITHOUT a ban (they could ask again)
   const lateUid = await uidOf(late.page);
   await host.page.locator(`#players li[data-uid="${lateUid}"]`).getByRole('button', { name: 'Remove' }).click();
   await expect(late.page.locator('#msg-text')).toHaveText('The room was closed, or you were removed.');
-  await expect(host.page.locator('#player-count')).toHaveText('(3/4)');
+  await expect(host.page.locator('#player-count')).toHaveText('(3/12)');
   expect(await adminGet(`rooms/${code}/banned/${lateUid}`)).toBeNull();
 
   // --- host closes the room: everyone is told, and the room + host lock are gone
@@ -404,4 +412,60 @@ test('End game now (host only)', async ({ browser }) => {
   await new Promise((r) => setTimeout(r, 2500));
   expect(await adminGet(`rooms/${code}`), 'zombie room recreated by a disconnect write').toBeNull();
   expect(await adminGet(`rooms/${code2}`), 'zombie room recreated by a disconnect write').toBeNull();
+});
+
+test('12 players: everyone taps Join together, plays a round and sees the same scores', async ({ browser }) => {
+  const csp = [];
+  const names = ['Hema', ...Array.from({ length: 11 }, (_, i) => `Guest ${String(i + 1).padStart(2, '0')}`)];
+  const players = await Promise.all(names.map((n) => newPlayer(browser, n, csp)));
+  const [host, ...guests] = players;
+  await host.page.fill('#name', 'Hema');
+  await host.page.uncheck('#use-pin');
+  await host.page.click('#btn-create');
+  await expect(host.page.locator('#screen-lobby')).toBeVisible();
+  const code = (await host.page.locator('#lobby-code').textContent()).trim();
+
+  // the room takes one request every 3 s: the app retries, and a player may have to tap Join again
+  await Promise.all(guests.map(async (p) => {
+    await p.page.fill('#name', p.label);
+    await p.page.fill('#join-code', code);
+    await expect(async () => {
+      if (await p.page.locator('#btn-join').isVisible() && await p.page.locator('#btn-join').isEnabled()) await p.page.click('#btn-join');
+      await expect(p.page.locator('#screen-wait')).toBeVisible({ timeout: 5000 });
+    }).toPass({ timeout: 120000 });
+  }));
+  for (const p of guests) {
+    await host.page.locator('#requests li', { hasText: p.label }).getByRole('button', { name: /Admit/ }).click();
+    await expect(p.page.locator('#screen-lobby')).toBeVisible();
+  }
+  await expect(host.page.locator('#player-count')).toHaveText('(12/12)');
+  await host.page.selectOption('#set-deck', 'about');
+  await host.page.selectOption('#set-timer', '0');
+  await expect(guests[10].page.locator('#set-timer')).toHaveValue('0');
+  await host.page.click('#btn-start');
+
+  // 5-4-2-1: the first five score
+  const picks = [0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3];
+  for (const [i, p] of players.entries()) {
+    const labels = p.page.locator('#options .opt .otext');
+    await expect(labels.first()).not.toHaveText('');
+    for (const t of await labels.allTextContents()) expect(names).toContain(t);   // four of the twelve players
+    await p.page.click(`#options .opt[data-i="${picks[i]}"]`);
+    await p.page.click('#btn-lock');
+    if (i === 10) await expect(host.page.locator('#q-locked')).toHaveText('🔒 11 of 12 locked in');
+  }
+  const expected = Object.fromEntries(names.map((n, i) => [n, i < 5 ? 1 : 0]));
+  for (const p of players) {
+    await expect(p.page.locator('#r-outcome')).toHaveAttribute('data-reason', 'crowd');
+    await expect(p.page.locator('#bars .bar-row[data-i="0"]')).toHaveAttribute('data-count', '5');
+    await expect.poll(() => scoresOn(p.page)).toEqual(expected);
+    // nothing spills sideways on a phone
+    expect(await p.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  host.page.once('dialog', (d) => d.accept());
+  await host.page.click('#btn-end-r');
+  for (const p of players) await expect(p.page.locator('#f-scores li')).toHaveCount(12);
+  await host.page.screenshot({ path: test.info().outputPath('final-12.png'), fullPage: true });
+  expect(csp, 'CSP violations:\n' + csp.join('\n')).toEqual([]);
+  for (const p of players) await p.context.close();
 });

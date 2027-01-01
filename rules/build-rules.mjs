@@ -8,7 +8,11 @@ const up = (n) => 'newData' + '.parent()'.repeat(n);     // newData ancestor
 const and = (...xs) => xs.map((x) => `(${x})`).join(' && ');
 const or = (...xs) => xs.map((x) => `(${x})`).join(' || ');
 const oneOf = (expr, vals) => or(...vals.map((v) => `${expr} === ${JSON.stringify(v)}`));
-const SLOTS = ['0', '1', '2', '3'];
+// Seats: slot 0 is the host, 1..MAX_PLAYERS-1 are guests. Keep MAX_PLAYERS in step with public/app.js.
+const MAX_PLAYERS = 12;
+const SLOTS = Array.from({ length: MAX_PLAYERS }, (_, i) => String(i));
+const GUEST_SLOTS = SLOTS.slice(1);
+const isGuestSlot = `$slot.matches(/^(${GUEST_SLOTS.join('|')})$/)`;
 
 const signedIn = 'auth != null';
 const notExpired = `${R}.child('meta/createdAt').val() > now - ${DAY}`;
@@ -108,7 +112,7 @@ const slotUnique = and(...SLOTS.map((s) => `$slot === '${s}' || newData.parent()
 const slotAdmit = and(
   hostAlive,
   lobby,
-  '$slot.matches(/^[1-3]$/)',
+  isGuestSlot,
   '!data.exists()',
   'newData.isString()',
   `${R}.child('requests/' + newData.val()).exists()`,
@@ -119,7 +123,7 @@ const slotAdmit = and(
 const slotRemove = and(
   hostAlive,
   lobby,
-  '$slot.matches(/^[1-3]$/)',
+  isGuestSlot,
   'data.exists()',
   '!newData.exists()',
   // ban is optional: "Remove" frees the seat (they may ask again), "Ban" also blocks them
@@ -128,7 +132,7 @@ const slotRemove = and(
 const slotCreate = and(creating(2), "$slot === '0'", 'newData.val() === auth.uid');
 const slotLeave = and(
   signedIn, notExpired, lobby,
-  '$slot.matches(/^[1-3]$/)',
+  isGuestSlot,
   'data.val() === auth.uid',
   '!newData.exists()',
   `!${up(2)}.child('players/' + auth.uid).exists()`
@@ -137,12 +141,12 @@ const slots = {
   '.read': memberRead,
   $slot: {
     '.write': or(slotCreate, slotAdmit, slotRemove, slotLeave),
-    '.validate': "$slot.matches(/^[0-3]$/) && newData.isString()",
+    '.validate': `$slot.matches(/^(${SLOTS.join('|')})$/) && newData.isString()`,
   },
 };
 
 // ---------- players ----------
-const inNewSlot = (uidExpr, d) => or(...['1', '2', '3'].map((s) => `${nRoom(d)}.child('slots/${s}').val() === ${uidExpr}`));
+const inNewSlot = (uidExpr, d) => or(...GUEST_SLOTS.map((s) => `${nRoom(d)}.child('slots/${s}').val() === ${uidExpr}`));
 const inAnyNewSlot = (uidExpr, d) => or(...SLOTS.map((s) => `${nRoom(d)}.child('slots/${s}').val() === ${uidExpr}`));
 const players = {
   '.read': memberRead,
@@ -231,8 +235,8 @@ const oP = "data.child('phase').val()", nP = "newData.child('phase').val()";
 const oR = "data.child('round').val()", nR = "newData.child('round').val()";
 const oG = "data.child('game').val()", nG = "newData.child('game').val()";
 const sameRG = and(`${nR} === ${oR}`, `${nG} === ${oG}`);
-const seats = (s) => `${up(1)}.child('slots/${s}').exists()`;
-const threePlus = or(and(seats(1), seats(2)), and(seats(1), seats(3)), and(seats(2), seats(3)));
+// the host plus at least 2 guests
+const threePlus = `${GUEST_SLOTS.map((s) => `(${up(1)}.child('slots/${s}').exists() ? 1 : 0)`).join(' + ')} >= 2`;
 const transition = or(
   // creation
   and('!data.exists()', `${nP} === 'lobby'`, `${nR} === 0`, `${nG} === 1`),

@@ -1,7 +1,7 @@
 {
   "name": "Concur",
   "short_name": "Concur",
-  "description": "Think like the crowd: a party game for 4.",
+  "description": "Think like the crowd: a party game for 3 to 12.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

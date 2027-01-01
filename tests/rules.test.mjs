@@ -337,24 +337,50 @@ test('happy path: host admits, rejects and bans', async () => {
   await assertSucceeds(read('j1', 'rooms/ABCDE/state'));
 });
 
-test('admitting is denied without a pending request, with a wrong name, into slot 0/4, or into a filled slot', async () => {
+test('admitting is denied without a pending request, with a wrong name, into slot 0/12, or into a filled slot', async () => {
   await seedRoom('ABCDE', { members: ['host', 'p1'], requests: { j1: { name: 'J1', at: 1 } } });
   await assertFails(upd('host', admitPayload('nobody', 2, 'X')));
   await assertFails(upd('host', admitPayload('j1', 2, 'Renamed')));
   await assertFails(upd('host', admitPayload('j1', 0)));
-  await assertFails(upd('host', admitPayload('j1', 4)));
+  for (const s of [12, 13, 99, '01', '1x']) await assertFails(upd('host', admitPayload('j1', s)));
   await assertFails(upd('host', admitPayload('j1', 1))); // slot 1 holds p1
   await assertFails(upd('host', { 'rooms/ABCDE/slots/2': 'j1', 'rooms/ABCDE/slots/3': 'j1', 'rooms/ABCDE/players/j1': { name: 'J1', joinedAt: TS }, 'rooms/ABCDE/requests/j1': null }));
   // without deleting the request in the same update
   await assertFails(upd('host', { 'rooms/ABCDE/slots/2': 'j1', 'rooms/ABCDE/players/j1': { name: 'J1', joinedAt: TS } }));
 });
 
-test('a 5th player is impossible', async () => {
-  await seedRoom('ABCDE', { requests: { j5: { name: 'J5', at: 1 } } });
-  await assertFails(upd('host', admitPayload('j5', 4)));
-  await assertFails(upd('host', admitPayload('j5', 3)));
-  await assertFails(db('host').ref('rooms/ABCDE/slots/4').set('j5'));
-  await assertFails(db('host').ref('rooms/ABCDE/slots/x').set('j5'));
+const TWELVE = ['host', ...Array.from({ length: 11 }, (_, i) => `p${i + 1}`)];
+
+test('the host can fill all 12 seats one by one; nobody can hold two', async () => {
+  const requests = Object.fromEntries(TWELVE.slice(1).map((u) => [u, { name: u.toUpperCase(), at: 1 }]));
+  await seedRoom('ABCDE', { members: ['host'], requests });
+  for (let s = 1; s <= 11; s++) await assertSucceeds(upd('host', admitPayload(`p${s}`, s, `P${s}`)));
+  assert.deepEqual(Object.values(await readVal('rooms/ABCDE/slots')), TWELVE);
+  await assertSucceeds(read('p11', 'rooms/ABCDE/state'));
+  // p1 (seat 1) cannot also take seat 11
+  await seedRoom('FGHJK', { members: ['host', 'p1'], requests: { p1: { name: 'P1', at: 1 } } });
+  await assertFails(upd('host', admitPayload('p1', 11, 'P1', 'FGHJK')));
+});
+
+test('a 13th player is impossible', async () => {
+  await seedRoom('ABCDE', { members: TWELVE, requests: { j13: { name: 'J13', at: 1 } } });
+  await assertFails(upd('host', admitPayload('j13', 12)));
+  await assertFails(upd('host', admitPayload('j13', 11)));
+  await assertFails(db('host').ref('rooms/ABCDE/slots/12').set('j13'));
+  await assertFails(db('host').ref('rooms/ABCDE/slots/x').set('j13'));
+});
+
+test('the 12th player has full player rights: pick, double down, be an option, leave, be removed', async () => {
+  await seedRoom('ABCDE', { members: TWELVE, timer: 0 });
+  await assertSucceeds(upd('host', { 'rooms/ABCDE/meta/status': 'playing', 'rooms/ABCDE/state': st('question', 1),
+    'rooms/ABCDE/rounds/1_1/question': { qid: 'a001', type: 'about', options: ['p11', 'p4', 'host', 'p10'], at: TS } }));
+  await assertSucceeds(upd('p11', { 'rooms/ABCDE/rounds/1_1/double': 'p11', 'rooms/ABCDE/doubles/1/p11': '1_1' }));
+  await assertSucceeds(upd('p11', pickPayload('p11', 2)));
+  await assertFails(read('p11', 'rooms/ABCDE/rounds/1_1/picks'));
+  await assertFails(upd('p12', pickPayload('p12', 2)));
+  await seedRoom('FGHJK', { members: TWELVE });
+  await assertSucceeds(upd('p11', leavePayload('p11', 11, 'FGHJK')));
+  await assertSucceeds(upd('host', { 'rooms/FGHJK/slots/10': null, 'rooms/FGHJK/players/p10': null }));
 });
 
 test('non-hosts cannot admit, ban, write meta/state/question; players cannot write their own slot', async () => {
@@ -662,7 +688,8 @@ test('a game needs at least 3 players to start', async () => {
   const start = { 'rooms/ABCDE/meta/status': 'playing', 'rooms/ABCDE/state': st('question', 1),
     'rooms/ABCDE/rounds/1_1/question': { qid: 'o001', type: 'opinion', options: OPTS, at: TS } };
   await assertFails(upd('host', start));
-  await admin((d) => d.ref('rooms/ABCDE/slots/3').set('p3'));
+  // any two guest seats count, including the last one
+  await admin((d) => d.ref('rooms/ABCDE/slots/11').set('p3'));
   await admin((d) => d.ref('rooms/ABCDE/players/p3').set({ name: 'P3', joinedAt: Date.now() }));
   await assertSucceeds(upd('host', start));
 });
