@@ -64,7 +64,7 @@ check('App Check is initialised before auth/database', app.indexOf('initializeAp
 const PATTERN = /secret|private_key|BEGIN (RSA|PRIVATE)/;
 // These files only REFER to the GitHub secret / the key's field name (no value), so they are
 // held to the strict pattern: an actual PEM block or a filled-in "private_key": "..." still fails.
-const REFERENCE_ONLY = new Set(['scripts/rtdb-power.mjs', '.github/workflows/game-offline.yml', '.github/workflows/game-online.yml']);
+const REFERENCE_ONLY = new Set(['scripts/rtdb-auth.mjs', '.github/workflows/questions-add.yml', '.github/workflows/questions-replace.yml', '.github/workflows/game-offline.yml', '.github/workflows/game-online.yml']);
 const STRICT = /BEGIN (RSA |EC )?PRIVATE KEY|"private_key"\s*:\s*"|-----BEGIN/;
 const EXCLUDE = new Set(['PSYCH_GAME_BUILD.md', 'tests/static-checks.mjs', 'public/vendor/firebase.bundle.js', 'package-lock.json']);
 const repoFiles = execSync('git ls-files --cached --others --exclude-standard', { cwd: root, encoding: 'utf8' })

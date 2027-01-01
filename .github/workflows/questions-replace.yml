@@ -1,0 +1,26 @@
+name: "Questions: replace all"
+
+# DELETES every question in the live game and puts only those in seed/new-questions.txt there.
+# The old questions are saved on the run's summary page. Refuses to run while a game is being played.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: questions
+  cancel-in-progress: false
+
+jobs:
+  replace:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: "Questions: replace all"
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node scripts/questions.mjs replace
