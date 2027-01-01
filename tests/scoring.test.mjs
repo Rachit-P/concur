@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreRound, scoreboard } from '../public/scoring.js';
+import { scoreRound, scoreboard, leastShown } from '../public/scoring.js';
 
 const p = (...opts) => Object.fromEntries(opts.map((o, i) => [`u${i + 1}`, o]));
 
@@ -124,4 +124,19 @@ test('round sounds: trombone for hive mind, split, or a missed timer; silence ot
   assert.equal(roundSound({ reason: 'crowd', missed: 1, timer: 0 }), null);   // no timer: nobody "ran out"
   assert.equal(roundSound({ reason: 'crowd', missed: 0, timer: 30 }), null);
   assert.equal(roundSound({ reason: 'too_few', missed: 0, timer: 30 }), null);
+});
+
+test('About Us options: least-shown players first, ties keep the shuffled order', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+  assert.deepEqual(leastShown(ids, []), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(leastShown(ids, [{ about: ['a', 'b', 'c', 'd'] }, { about: [] }, {}]), ['e', 'f', 'a', 'b']);
+  assert.deepEqual(leastShown(['a', 'b', 'c'], [{ about: ['a', 'b', 'c', 'NOBODY', 'gone'] }]), ['a', 'b', 'c']);
+  // 12 players, 20 rounds: nobody is ever more than one appearance ahead
+  const twelve = Array.from({ length: 12 }, (_, i) => `p${i}`), rounds = [], n = Object.fromEntries(twelve.map((u) => [u, 0]));
+  for (let r = 0; r < 20; r++) {
+    const about = leastShown([...twelve].sort(() => Math.random() - 0.5), rounds);
+    rounds.push({ about });
+    for (const u of about) n[u]++;
+    assert.ok(Math.max(...Object.values(n)) - Math.min(...Object.values(n)) <= 1);
+  }
 });

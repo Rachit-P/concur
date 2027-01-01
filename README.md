@@ -10,7 +10,7 @@ A free "think like the crowd" party game for 3 to 12 players. Every question has
 3. The host taps **✅ Admit** for each friend (or ❌ Reject / 🚫 Ban), picks the deck (Mixed, About Us, Opinions, Corporate Politics, Couples & Relationships, Food & Pop Culture), rounds (5–20, default 20) and pick timer (15–60 s or off, default 30 s), then **Start game**. In the lobby, **Remove** frees a seat (that person may ask again) and **🚫 Ban** also blocks them from the room.
 4. Each round: pick an option, **Lock in** (permanent). When everyone has locked in (or the timer runs out) the picks are revealed.
    - **⚡ Double down:** once per game, tap it on a question to score 2 instead of 1 if the crowd agrees (no penalty if not). Only one player per question: first tap wins.
-   - In **About Us**, the 4 options are 4 players drawn at random each round (with 3 players, the fourth is "Nobody, honestly").
+   - In **About Us**, the 4 options are 4 players drawn each round, favouring whoever has appeared least so far this game (with 3 players, the fourth is "Nobody, honestly").
    - The question screen shows who is still picking. A 🔥 shows scoring streaks of 2+; when one ends, everyone hears about it ("It's done bro 💀").
    - Sounds (🔊 top right to mute): a sad trombone for a hive mind, a split crowd, or someone missing the timer, and a dhol beat on the final results.
    - The final screen hands out awards: 🧠 Crowd Whisperer, 🦄 The Rebel, ⚡ Quick Draw, 👻 The Ghost and 🤝 Soulmates.

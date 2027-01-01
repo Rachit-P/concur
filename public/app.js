@@ -8,7 +8,7 @@ import {
   query, orderByValue, limitToFirst, connectDatabaseEmulator, goOnline,
 } from './vendor/firebase.bundle.js';
 import { firebaseConfig, recaptchaSiteKey, recaptchaType } from './firebase-config.js';
-import { scoreRound, scoreboard, withPlaces, streaks, awards, roundSound } from './scoring.js';
+import { scoreRound, scoreboard, withPlaces, streaks, awards, roundSound, leastShown } from './scoring.js';
 import { playTrombone, playDhol, isMuted, setMuted } from './sound.js';
 
 // ---------- constants ----------
@@ -132,7 +132,7 @@ const S = {
   question: null, locked: {}, myPick: null, picks: {}, // current round
   double: null,              // uid who doubled down on the current round
   myDouble: null,            // rid where I used my double down this game (or null)
-  finished: new Map(),       // rid -> { picks: {uid: option}, at: {uid: ms}, double: uid|null }
+  finished: new Map(),       // rid -> { picks: {uid: option}, at: {uid: ms}, double: uid|null, about: [uid] }
 };
 let bank = null;             // question bank cache
 let selected = null;         // option index selected (not yet locked)
@@ -519,13 +519,16 @@ async function refreshFinished() {
     jobs.push(Promise.all([
       get(ref(db, `rooms/${code}/rounds/${k}/picks`)),
       get(ref(db, `rooms/${code}/rounds/${k}/double`)),
-    ]).then(([s, d]) => {
+      get(ref(db, `rooms/${code}/rounds/${k}/question`)),
+    ]).then(([s, d, qs]) => {
+      const q = qs.val();
+      const about = q && q.type === 'about' ? Object.values(q.options) : [];
       const picks = {}, at = {};
       s.forEach((c) => {
         const v = c.val() || {};
         if (Number.isInteger(v.option)) { picks[c.key] = v.option; if (typeof v.at === 'number') at[c.key] = v.at; }
       });
-      if (code === roomAtStart && S.finished === map) map.set(k, { picks, at, double: d.val() || null });
+      if (code === roomAtStart && S.finished === map) map.set(k, { picks, at, double: d.val() || null, about });
     }).catch(() => { failed = true; }));
   }
   await Promise.all(jobs);
@@ -938,7 +941,8 @@ async function startRound(round, extra = {}) {
   let options;
   if (type !== 'about') options = shuffle(item.o);
   else {
-    const uids = shuffle(slotUids()).slice(0, 4);
+    // fair draw: whoever has been an option least often this game goes first (ties at random)
+    const uids = shuffle(leastShown(shuffle(slotUids()), gameRounds()));
     options = uids.length === 4 ? uids : shuffle([...uids, NOBODY]).slice(0, 4);
   }
   const game = S.state.game;
