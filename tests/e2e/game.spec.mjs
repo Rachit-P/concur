@@ -497,3 +497,56 @@ test('12 players: everyone taps Join together, plays a round and sees the same s
   expect(csp, 'CSP violations:\n' + csp.join('\n')).toEqual([]);
   for (const p of players) await p.context.close();
 });
+
+test('an invite link beats the room this phone was in before', async ({ browser }) => {
+  const csp = [];
+  const [hema, ravi, asha] = [await newPlayer(browser, 'Hema', csp), await newPlayer(browser, 'Ravi', csp), await newPlayer(browser, 'Asha', csp)];
+  const create = async (p) => {
+    await p.page.fill('#name', p.label);
+    await p.page.uncheck('#use-pin');
+    await p.page.click('#btn-create');
+    await expect(p.page.locator('#screen-lobby')).toBeVisible();
+    return (await p.page.locator('#lobby-code').textContent()).trim();
+  };
+  const admit = (p, name) => p.page.locator('#requests li', { hasText: name }).getByRole('button', { name: /Admit/ }).click();
+  const oldCode = await create(hema);
+  const newRoom = await create(ravi);
+
+  // Asha is still a member of the old room
+  await asha.page.goto(`/?room=${oldCode}`);
+  await asha.page.fill('#name', 'Asha');
+  await asha.page.click('#btn-join');
+  await expect(asha.page.locator('#screen-wait')).toBeVisible();
+  await admit(hema, 'Asha');
+  await expect(asha.page.locator('#lobby-code')).toHaveText(oldCode);
+
+  // the new link must lead to the new room, not back to the old one
+  await asha.page.goto(`/?room=${newRoom}`);
+  await expect(asha.page.locator('#screen-home')).toBeVisible();
+  await expect(asha.page.locator('#join-code')).toHaveValue(newRoom);
+  await env.withSecurityRulesDisabled((ctx) => ctx.database(DBURL).ref('limits').remove());
+  await asha.page.click('#btn-join');
+  await expect(asha.page.locator('#screen-wait')).toBeVisible();
+  await asha.page.reload();                                        // a refresh keeps waiting for the new room
+  await expect(asha.page.locator('#wait-code')).toHaveText(newRoom);
+  await admit(ravi, 'Asha');
+  await expect(asha.page.locator('#lobby-code')).toHaveText(newRoom);
+  await asha.page.goto('/');                                       // without a link: back to the latest room
+  await expect(asha.page.locator('#lobby-code')).toHaveText(newRoom);
+
+  // waiting for a room typed by hand: a refresh must not go back to the code in the old link
+  await asha.page.click('#btn-leave');
+  await asha.page.goto(`/?room=${oldCode}`);
+  await expect(asha.page.locator('#lobby-code')).toHaveText(oldCode);
+  await asha.page.click('#btn-leave');
+  await asha.page.goto(`/?room=${oldCode}`);
+  await env.withSecurityRulesDisabled((ctx) => ctx.database(DBURL).ref('limits').remove());
+  await asha.page.fill('#name', 'Asha');
+  await asha.page.fill('#join-code', newRoom);
+  await asha.page.click('#btn-join');
+  await expect(asha.page.locator('#screen-wait')).toBeVisible();
+  await asha.page.reload();
+  await expect(asha.page.locator('#wait-code')).toHaveText(newRoom);
+  expect(csp).toEqual([]);
+  for (const p of [hema, ravi, asha]) await p.context.close();
+});

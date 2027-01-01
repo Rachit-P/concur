@@ -190,11 +190,14 @@ async function boot() {
   const linkCode = (params.get('room') || '').toUpperCase();
   const sess = loadSession();
   if (sess && sess.name) $('name').value = sess.name;
-  if (linkCode && /^[A-HJKMNP-Z]{5}$/.test(linkCode)) $('join-code').value = linkCode;
-  if (sess && sess.room) {
-    if (await tryEnterRoom(sess.room)) return;
-    if (await tryResumeWaiting(sess.room)) return;
-    $('join-code').value = $('join-code').value || sess.room;
+  // An invite link wins over the room this phone was in last: that room can live on for 24 h.
+  const room = /^[A-HJKMNP-Z]{5}$/.test(linkCode) ? linkCode : sess && sess.room;
+  if (room) {
+    if (await tryEnterRoom(room) || await tryResumeWaiting(room)) {
+      saveSession({ ...sess, room });
+      return;
+    }
+    $('join-code').value = room;
   }
   screen('home');
 }
@@ -341,8 +344,15 @@ async function joinGame() {
   }
 }
 
+// The address always names the room we are in or waiting for, so a refresh comes back to it.
+function setRoomInUrl(c) {
+  const url = new URL(location.href);
+  if (url.searchParams.get('room') !== c) { url.searchParams.set('room', c); history.replaceState(null, '', url); }
+}
+
 function waitForApproval(c) {
   code = c;
+  setRoomInUrl(c);
   $('wait-code').textContent = c;
   screen('wait');
   if (waitUnsub) waitUnsub();
@@ -416,8 +426,7 @@ function enterRoom(c) {
   Object.assign(S, { meta: null, slots: {}, players: {}, presence: {}, state: null, requests: {}, used: {},
     question: null, locked: {}, myPick: null, picks: {}, double: null, myDouble: null });
   S.finished = new Map();
-  const url = new URL(location.href);
-  if (url.searchParams.get('room') !== c) { url.searchParams.set('room', c); history.replaceState(null, '', url); }
+  setRoomInUrl(c);
   const kicked = () => { if (code !== c) return; showMsg('The room was closed, or you were removed.'); };
   listen(`rooms/${c}/meta`, (v) => {
     const wasHost = isHost();
