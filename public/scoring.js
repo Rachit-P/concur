@@ -86,6 +86,15 @@ export function awards(rounds, uids) {
   return out;
 }
 
+// "About Us" options: the n players who have been options least often so far this game.
+// uids must already be shuffled: that order breaks ties, so equal players are drawn at random.
+// rounds: [{ about?: [uids shown as options] }, ...]
+export function leastShown(uids, rounds, n = 4) {
+  const seen = Object.fromEntries(uids.map((u) => [u, 0]));
+  for (const r of rounds) for (const u of r.about || []) if (u in seen) seen[u]++;
+  return [...uids].sort((a, b) => seen[a] - seen[b]).slice(0, n);
+}
+
 // Audio cue for a just-revealed round: a sad trombone for a hive mind, a split crowd,
 // or when a seated player missed the timer. Otherwise silence.
 export function roundSound({ reason, missed, timer }) {

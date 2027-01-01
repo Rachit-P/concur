@@ -445,6 +445,8 @@ test('12 players: everyone taps Join together, plays a round and sees the same s
   await host.page.click('#btn-start');
 
   // 5-4-2-1: the first five score
+  await expect(host.page.locator('#options .opt .otext').first()).not.toHaveText('');
+  const shown = await host.page.locator('#options .opt .otext').allTextContents();
   const picks = [0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3];
   for (const [i, p] of players.entries()) {
     const labels = p.page.locator('#options .opt .otext');
@@ -462,6 +464,24 @@ test('12 players: everyone taps Join together, plays a round and sees the same s
     // nothing spills sideways on a phone
     expect(await p.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
+  // fair draw: after three rounds all 12 players have been an option exactly once
+  for (const r of [2, 3]) {
+    if (r === 3) { await host.page.reload(); await expect(host.page.locator('#screen-results .score-row')).toHaveCount(12); } // survives a host refresh
+    await host.page.click('#btn-next');
+    await expect(host.page.locator('#q-round')).toHaveText(`Round ${r} of 20`);
+    await expect(host.page.locator('#options .opt .otext').first()).not.toHaveText('');
+    shown.push(...await host.page.locator('#options .opt .otext').allTextContents());
+    for (const p of [host, guests[0]]) {
+      await expect(p.page.locator('#q-round')).toHaveText(`Round ${r} of 20`);
+      await expect(p.page.locator('#options .opt .otext').first()).not.toHaveText('');
+      await p.page.click('#options .opt[data-i="0"]');
+      await p.page.click('#btn-lock');
+      await expect(p.page.locator('#btn-lock')).toHaveText('🔒 Locked in');
+    }
+    await host.page.click('#btn-force');
+    await expect(host.page.locator('#screen-results')).toBeVisible();
+  }
+  expect([...shown].sort()).toEqual([...names].sort());
   host.page.once('dialog', (d) => d.accept());
   await host.page.click('#btn-end-r');
   for (const p of players) await expect(p.page.locator('#f-scores li')).toHaveCount(12);
