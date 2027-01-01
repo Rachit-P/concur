@@ -73,7 +73,7 @@ async function spammer(i) {
       [`rooms/PLAYS/rounds/1_1/locked/${uid}`]: true,
     });
     // also try to grab a seat directly
-    if (n % 10 === 0) await attempt('seats', { [`rooms/OPENR/slots/${3 + (n % 2)}`]: uid, [`rooms/OPENR/players/${uid}`]: { name: 'Spam', joinedAt: serverTimestamp() } });
+    if (n % 10 === 0) await attempt('seats', { [`rooms/OPENR/slots/${[3, 11, 12][(n / 10) % 3]}`]: uid, [`rooms/OPENR/players/${uid}`]: { name: 'Spam', joinedAt: serverTimestamp() } });
   }
   goOffline(db);
   await deleteApp(app);
@@ -95,7 +95,7 @@ const rows = [
   ['Join requests', 500, sum('joins'), sum('joins') <= 5],
   ['Picks (non-members)', 1000, sum('picks'), sum('picks') === 0],
   ['Direct seat grabs', 100, sum('seats'), sum('seats') === 0],
-  ['Max slots in any room', '-', maxSlots, maxSlots <= 4],
+  ['Max slots in any room', '-', maxSlots, maxSlots <= 12],
 ];
 console.log('\nSpam simulation (5 anonymous users, tight loops)');
 console.log('Per user:', results.map((r) => `${r.user}: rooms ${r.rooms}, joins ${r.joins}, picks ${r.picks}, seats ${r.seats}`).join(' | '));

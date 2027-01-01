@@ -14,6 +14,10 @@ import { playTrombone, playDhol, isMuted, setMuted } from './sound.js';
 // ---------- constants ----------
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 const DAY = 86400000;
+const MIN_PLAYERS = 3;
+const MAX_PLAYERS = 12;        // including the host; keep in step with rules/build-rules.mjs
+const SLOTS = Array.from({ length: MAX_PLAYERS }, (_, i) => String(i)); // slot 0 = host
+const JOIN_ATTEMPTS = 6;       // a full group may tap Join together, and a room takes one request every 3 s
 const NAME_RE = /^[A-Za-z0-9 ._\u0900-\u097F-]+$/;
 const BLOCK_SUBSTR = ['fuck', 'shit', 'bitch', 'bastard', 'asshole', 'cunt', 'slut', 'whore', 'nigg',
   'chutiya', 'chutia', 'madarchod', 'behenchod', 'bhenchod', 'bhosdi', 'gandu', 'randi', 'harami', 'lauda', 'lavda', 'bsdk'];
@@ -152,7 +156,7 @@ const STREAK_LINES = [
 
 const rid = (game, round) => `${game}_${round}`;
 const isHost = () => S.meta && S.meta.hostUid === me;
-const slotUids = () => ['0', '1', '2', '3'].map((k) => S.slots[k]).filter(Boolean);
+const slotUids = () => SLOTS.map((k) => S.slots[k]).filter(Boolean);
 const nameOf = (uid) => (uid === NOBODY ? 'Nobody, honestly' : (S.players[uid] && S.players[uid].name) || 'Someone');
 const isOnline = (uid) => !!(S.presence[uid] && S.presence[uid].online);
 
@@ -308,7 +312,7 @@ async function joinGame() {
     if (await tryResumeWaiting(c)) { saveSession({ room: c, name: n.name }); return; }
     const req = { name: n.name, at: serverTimestamp() };
     if (pin) req.pin = pin;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < JOIN_ATTEMPTS; attempt++) {
       try {
         await update(ref(db), {
           [`rooms/${c}/requests/${me}`]: req,
@@ -326,11 +330,12 @@ async function joinGame() {
           return homeError('Please wait 10 seconds between join requests.');
         }
         // Another player may have just requested (rooms accept one request every 3 s).
-        if (attempt < 2) await sleep(3200 + randomInt(800));
+        if (attempt < JOIN_ATTEMPTS - 1) { btn.textContent = 'Joining…'; await sleep(3200 + randomInt(800)); }
       }
     }
-    homeError('Could not join. Check the code and PIN, or the game may have already started.');
+    homeError('Could not join. Check the code and PIN, or the game may have already started. If many friends are joining at once, tap Join again.');
   } finally {
+    btn.textContent = 'Join game';
     btn.disabled = false;
   }
 }
@@ -572,7 +577,7 @@ function renderLobby() {
   const list = $('players');
   clear(list);
   const uids = slotUids();
-  $('player-count').textContent = `(${uids.length}/4)`;
+  $('player-count').textContent = `(${uids.length}/${MAX_PLAYERS})`;
   for (const uid of uids) {
     const li = el('li', 'player' + (isOnline(uid) ? '' : ' offline'));
     li.dataset.uid = uid;
@@ -602,7 +607,7 @@ function renderLobby() {
     li.dataset.uid = uid;
     li.append(el('span', 'pname', (r && r.name) || '?'));
     const mk = (label, cls, fn) => { const b = el('button', 'btn mini ' + cls, label); b.type = 'button'; b.addEventListener('click', fn); return b; };
-    const full = uids.length >= 4;
+    const full = uids.length >= MAX_PLAYERS;
     const admitBtn = mk('✅ Admit', 'ok', () => admit(uid, r.name));
     admitBtn.disabled = full;
     li.append(admitBtn, mk('❌ Reject', 'warn', () => reject(uid)), mk('🚫 Ban', 'danger', () => ban(uid)));
@@ -617,8 +622,8 @@ function renderLobby() {
   show($('btn-start'), host);
   show($('btn-close'), host);
   show($('btn-leave'), !host);
-  $('btn-start').disabled = !(uids.length >= 3 && uids.length <= 4);
-  $('btn-start').textContent = uids.length >= 3 ? 'Start game' : `Need ${3 - uids.length} more player${uids.length === 2 ? '' : 's'}`;
+  $('btn-start').disabled = uids.length < MIN_PLAYERS;
+  $('btn-start').textContent = uids.length >= MIN_PLAYERS ? 'Start game' : `Need ${MIN_PLAYERS - uids.length} more player${uids.length === MIN_PLAYERS - 1 ? '' : 's'}`;
   show($('lobby-wait'), !host);
 }
 
@@ -774,7 +779,9 @@ function renderResults() {
     const ended = streaks(gameRounds(), slotUids()).ended;
     if (ended.length) {
       const line = STREAK_LINES[randomInt(STREAK_LINES.length)];
-      toast(ended.map(({ uid, n }) => line(nameOf(uid), n)).join('  '));
+      // in a big group many streaks can end together: announce the longest, count the rest
+      const [top, ...rest] = [...ended].sort((a, b) => b.n - a.n);
+      toast(line(nameOf(top.uid), top.n) + (rest.length ? ` (+${rest.length} more)` : ''));
     }
   }
   $('r-outcome').dataset.reason = res.reason;
@@ -849,8 +856,8 @@ function renderFinal() {
 
 // ---------- host actions ----------
 async function admit(uid, name) {
-  const free = ['1', '2', '3'].find((k) => !S.slots[k]);
-  if (!free) return toast('The room is full (4 players).');
+  const free = SLOTS.slice(1).find((k) => !S.slots[k]);
+  if (!free) return toast(`The room is full (${MAX_PLAYERS} players).`);
   try {
     await update(ref(db), {
       [`rooms/${code}/slots/${free}`]: uid,
@@ -948,8 +955,7 @@ async function startRound(round, extra = {}) {
 }
 
 async function startGame() {
-  const n = slotUids().length;
-  if (n < 3 || n > 4) return toast('You need 3 or 4 players.');
+  if (slotUids().length < MIN_PLAYERS) return toast(`You need at least ${MIN_PLAYERS} players.`);
   const btn = $('btn-start');
   btn.disabled = true;
   const extra = { [`rooms/${code}/meta/status`]: 'playing' };
