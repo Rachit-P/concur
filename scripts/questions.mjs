@@ -1,7 +1,8 @@
 // Used by the "Questions: add" / "Questions: replace all" GitHub Actions.
-//   node scripts/questions.mjs add|replace [file]      (default file: seed/new-questions.txt)
+//   node scripts/questions.mjs add|replace|check [file]      (default file: seed/new-questions.txt)
 // add:     puts the file's questions next to the live ones (questions already there are skipped)
 // replace: deletes every live question and puts only the file's questions there
+// check:   only looks for mistakes and for repeats of seed/questions.json; needs no key, changes nothing
 // The whole file is checked first: one bad line and nothing is written.
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -76,9 +77,17 @@ export const planReplace = (questions, live) => assignIds(questions, live, false
 const count = (bank) => Object.keys(PREFIX).map((d) => `${d} ${Object.keys(bank[d] || {}).length}`).join(', ');
 
 async function main(mode, file = 'seed/new-questions.txt') {
-  if (mode !== 'add' && mode !== 'replace') throw new Error('Usage: questions.mjs add|replace [file]');
+  if (!['add', 'replace', 'check'].includes(mode)) throw new Error('Usage: questions.mjs add|replace|check [file]');
   const { questions, errors } = parse(readFileSync(file, 'utf8'));
   if (errors.length) throw new Error(`${file} has problems. Nothing was changed.\n- ${errors.join('\n- ')}`);
+
+  if (mode === 'check') {
+    const seed = JSON.parse(readFileSync(new URL('../seed/questions.json', import.meta.url), 'utf8'));
+    const have = new Set(Object.values(seed).flatMap((d) => Object.values(d)).map((v) => norm(v.q)));
+    const repeats = questions.filter((x) => have.has(norm(x.item.q))).map((x) => x.item.q);
+    if (repeats.length) throw new Error(`Already in seed/questions.json:\n- ${repeats.join('\n- ')}`);
+    return console.log(`${file} is OK: ${Object.keys(PREFIX).map((d) => `${d} ${questions.filter((x) => x.deck === d).length}`).join(', ')}.`);
+  }
 
   const { url, headers } = await connect();
   const read = async (path) => {

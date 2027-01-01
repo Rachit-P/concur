@@ -69,6 +69,7 @@ The dev server only adds the local emulator origins to the CSP; the published `i
 - **Questions, from GitHub:** edit `seed/new-questions.txt` on `main` (the file explains the format), then run one of these from the Actions tab. No redeploy needed; open phones get the new questions by themselves.
   - **Questions: add** keeps the old questions and adds the new ones (repeats are skipped).
   - **Questions: replace all** deletes every old question and keeps only the file's. The old ones are saved on the run's summary page. It refuses to run while a game is being played. A deck left empty can't be chosen in the lobby.
+  - **Let Claude write them:** in the Claude app, open a Claude Code session on this repo and send `/new-questions` (or e.g. `/new-questions popfood 15 cricket`: deck, how many per deck, topic; add `fresh` to clear the file first). It looks for ideas online, fills the file and opens a pull request. Merge that, then run one of the actions above.
 - **Questions, back to the original set:** edit `seed/questions.json` → `node tests/validate-questions.mjs` → `npm run seed`. This overwrites anything added or replaced from GitHub.
 - **Rules:** edit `rules/build-rules.mjs` → `node rules/build-rules.mjs` → `npm run test:emu` → `firebase deploy --only database`.
 
