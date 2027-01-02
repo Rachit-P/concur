@@ -922,3 +922,35 @@ test('skip: a double down on the skipped question is given back, and only then',
   await assertSucceeds(upd('host', skip(Q2, { 'rooms/ABCDE/doubles/1/p1': null })));
   await assertSucceeds(upd('p1', dd('p1')));
 });
+
+// =====================================================================
+// Sleeping host, leaving players
+// =====================================================================
+test('time-up reveal: any player, only after picks have closed, only the phase', async () => {
+  const P = 'rooms/ABCDE/state';
+  await seedQuestion('ABCDE', { deadline: Date.now() + 5000 });
+  await assertFails(db('p1').ref(`${P}/phase`).set('results'));             // timer still running
+  await seedQuestion('ABCDE', { deadline: Date.now() - 500 });
+  await assertFails(db('p1').ref(`${P}/phase`).set('results'));             // late picks still allowed
+  const deadline = Date.now() - 5000;
+  await seedQuestion('ABCDE', { deadline });
+  await assertFails(db('outsider').ref(`${P}/phase`).set('results'));
+  await assertFails(db('p1').ref(`${P}/phase`).set('final'));
+  await assertFails(db('p1').ref(`${P}/deadline`).set(Date.now() + 60000));
+  await assertFails(db('p1').ref(P).set({ phase: 'results', round: 2, game: 1, deadline }));
+  await assertFails(db('p1').ref(P).set({ phase: 'results', round: 1, game: 1, deadline: deadline + 1 }));
+  await assertSucceeds(db('p1').ref(`${P}/phase`).set('results'));
+  await assertFails(db('p1').ref(`${P}/phase`).set('question'));
+  await assertFails(upd('p1', { [P]: { phase: 'question', round: 2, game: 1 } }));
+  await seedQuestion('ABCDE', { timer: 0 });
+  await assertFails(db('p1').ref(`${P}/phase`).set('results'));             // no timer: host only
+});
+
+test('presence: "left" only for yourself and only together with offline', async () => {
+  await seedRoom();
+  const set = (uid, who, v) => db(uid).ref(`rooms/ABCDE/presence/${who}`).set({ lastSeen: TS, ...v });
+  await assertSucceeds(set('p1', 'p1', { online: false, left: true }));
+  await assertFails(set('p1', 'p1', { online: true, left: true }));
+  await assertFails(set('p1', 'p1', { online: false, left: 'x' }));
+  await assertFails(set('host', 'p1', { online: false, left: true }));
+});

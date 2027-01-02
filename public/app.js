@@ -17,6 +17,7 @@ const DAY = 86400000;
 const MIN_PLAYERS = 3;
 const MAX_PLAYERS = 12;        // including the host; keep in step with rules/build-rules.mjs
 const SLOTS = Array.from({ length: MAX_PLAYERS }, (_, i) => String(i)); // slot 0 = host
+const AWAY_GRACE = 20000;      // a player who drops off is still waited for this long (ms)
 const JOIN_ATTEMPTS = 6;       // a full group may tap Join together, and a room takes one request every 3 s
 const NAME_RE = /^[A-Za-z0-9 ._\u0900-\u097F-]+$/;
 const BLOCK_SUBSTR = ['fuck', 'shit', 'bitch', 'bastard', 'asshole', 'cunt', 'slut', 'whore', 'nigg',
@@ -136,6 +137,8 @@ const S = {
 };
 let bank = null;             // question bank cache
 let selected = null;         // option index selected (not yet locked)
+let selectedFor = '';        // room:round:question that selection belongs to
+let connected = false;       // are we connected to the database right now
 let revealing = false;
 let revealRetryAt = 0;       // back-off after a failed reveal
 let timerInterval = null;
@@ -440,7 +443,7 @@ function enterRoom(c) {
     render();
   }, kicked);
   listen(`rooms/${c}/players`, (v) => { S.players = v || {}; render(); });
-  listen(`rooms/${c}/presence`, (v) => { S.presence = v || {}; render(); });
+  listen(`rooms/${c}/presence`, (v) => { S.presence = v || {}; keepOnline(); render(); });
   listen(`rooms/${c}/state`, (v) => { onState(v); });
   setupPresence();
   loadBank();
@@ -454,12 +457,21 @@ function hostSubscriptions() {
   }
 }
 
+// An old connection (another tab, a switch from Wi-Fi to mobile data) can mark us offline late,
+// after the new one said we are online. We know better: say so again.
+function keepOnline() {
+  const p = S.presence[me];
+  if (!connected || leaving || !code || !p || p.online) return;
+  update(ref(db), { [`rooms/${code}/presence/${me}`]: { online: true, lastSeen: serverTimestamp() } }).catch(() => {});
+}
+
 let presenceUnsub = null;
 function setupPresence() {
   if (presenceUnsub) presenceUnsub();
   const myPresence = ref(db, `rooms/${code}/presence/${me}`);
   presenceUnsub = onValue(ref(db, '.info/connected'), async (s) => {
-    if (s.val() !== true || !code) return;
+    connected = s.val() === true;
+    if (!connected || !code) return;
     try {
       await onDisconnect(myPresence).set({ online: false, lastSeen: serverTimestamp() });
       await update(ref(db), { [`rooms/${code}/presence/${me}`]: { online: true, lastSeen: serverTimestamp() } });
@@ -495,7 +507,8 @@ function onState(v) {
     for (const u of roundUnsubs) u();
     roundUnsubs = [];
     roundKey = key;
-    selected = null;
+    // keep an unlocked choice when we only came back to the app in the same round
+    if (!selectedFor.startsWith(`${code}:${key}:`)) selected = null;
     S.question = null; S.locked = {}; S.myPick = null; S.picks = {}; S.double = null; S.myDouble = null;
     if (v.round > 0) {
       const base = `rooms/${code}/rounds/${key}`;
@@ -504,9 +517,9 @@ function onState(v) {
       roundUnsubs.push(onValue(ref(db, base + '/question'), (s) => {
         const q = s.val();
         if (S.question && q && q.qid !== S.question.qid) {   // the host skipped the question
-          selected = null;
           if (!isHost()) toast('The host skipped that question. Here is a new one!');
         }
+        if (q && selectedFor !== `${code}:${key}:${q.qid}`) selected = null;
         S.question = q;
         render();
       }));
@@ -692,6 +705,7 @@ function renderQuestion() {
   show(note, !!(S.double || S.myDouble));
   show($('btn-force'), isHost());
   show($('btn-skip'), isHost() && !!q);
+  show($('btn-leave-q'), !isHost());
   show($('btn-end-q'), isHost());
   $('btn-force').disabled = nLocked < 2 || revealing;
   // timer
@@ -712,14 +726,26 @@ function renderQuestion() {
   }
 }
 
-// Host: move to results when every approved online player has locked in, or the timer ran out.
+// Gone = chose to leave, or has been offline for a while. A short drop (switching apps) does not count.
+function isGone(uid) {
+  if (uid === me || isOnline(uid)) return false;
+  const p = S.presence[uid];
+  if (p && p.left) return true;
+  const since = p ? p.lastSeen : S.question && S.question.at;
+  return serverNow() - (since || 0) > AWAY_GRACE;
+}
+
+// Move to results when everyone still here has locked in (host only), or the timer ran out (the host
+// first; if the host's phone is asleep, any other player's app does it a moment later).
 function hostTick() {
-  if (!code || !isHost() || !S.state || S.state.phase !== 'question' || revealing || !S.question) return;
+  if (!code || !S.meta || !S.state || S.state.phase !== 'question' || revealing || !S.question) return;
   if (Date.now() < revealRetryAt) return;
   const uids = slotUids();
-  const online = uids.filter((u) => isOnline(u) || u === me);
-  const allLocked = online.length > 0 && online.every((u) => S.locked[u]);
-  const timeUp = S.meta.timer > 0 && typeof S.state.deadline === 'number' && serverNow() > S.state.deadline + 1500;
+  const hasTimer = S.meta.timer > 0 && typeof S.state.deadline === 'number';
+  const timeUp = hasTimer && serverNow() > S.state.deadline + (isHost() ? 1500 : 3500);
+  const nLocked = uids.filter((u) => S.locked[u]).length;
+  // one pick alone scores nothing: with a timer running, give the others the chance to come back
+  const allLocked = isHost() && uids.every((u) => S.locked[u] || isGone(u)) && (nLocked >= 2 || (nLocked === 1 && !hasTimer));
   if (allLocked || timeUp) reveal();
 }
 
@@ -731,7 +757,7 @@ async function reveal() {
   catch {
     revealing = false;
     revealRetryAt = Date.now() + 3000;
-    if (code === c) toast('Could not reveal. Retrying…');
+    if (code === c && isHost()) toast('Could not reveal. Retrying…');
   }
 }
 
@@ -774,6 +800,7 @@ function renderResults() {
   screen('results');
   const st = S.state, q = S.question;
   const k = rid(st.game, st.round);
+  show($('btn-leave-r'), !isHost());
   $('r-round').textContent = `Round ${st.round} of ${S.meta.totalRounds}`;
   $('r-text').textContent = questionText(q);
   const picks = S.finished.get(k);
@@ -1029,7 +1056,15 @@ async function playAgain() {
       [`rooms/${code}/state`]: { phase: 'lobby', round: 0, game: S.state.game + 1 },
       [`rooms/${code}/meta/status`]: 'lobby',
     });
-  } catch { toast('Could not restart.'); }
+  } catch { return toast('Could not restart.'); }
+  // free the seats of players who left during or after the last game (only possible once in the lobby)
+  const u = {};
+  for (const [slot, uid] of Object.entries(S.slots)) {
+    if (slot === '0' || !uid || !(S.presence[uid] && S.presence[uid].left)) continue;
+    u[`rooms/${code}/slots/${slot}`] = null;
+    u[`rooms/${code}/players/${uid}`] = null;
+  }
+  if (Object.keys(u).length) await update(ref(db), u).catch(() => toast('Remove the players who left before you start.'));
 }
 
 // ---------- player actions ----------
@@ -1072,6 +1107,8 @@ async function leaveRoom() {
   const c = code;
   if (!c || isHost()) return;
   const inLobby = S.state && S.state.phase === 'lobby';
+  const midGame = S.state && (S.state.phase === 'question' || S.state.phase === 'results');
+  if (midGame && !confirm('Leave this game? You can come back with the room code until it ends.')) return;
   const slot = Object.keys(S.slots).find((k) => S.slots[k] === me);
   if (inLobby && slot) {
     // give the seat back (rules allow this only in the lobby); you can ask to join again later
@@ -1091,8 +1128,11 @@ async function leaveRoom() {
       return toast('Could not leave (the game may have started).');
     }
   } else {
-    // mid-game: keep the seat so your rounds still count; rejoin with the room code
-    await update(ref(db), { [`rooms/${c}/presence/${me}`]: { online: false, lastSeen: serverTimestamp() } }).catch(() => {});
+    // mid-game or final screen: keep the seat so your rounds still count and you can come back.
+    // "left" tells the host's app not to wait for you, and to free the seat before the next game.
+    leaving = true;
+    await onDisconnect(ref(db, `rooms/${c}/presence/${me}`)).cancel().catch(() => {});
+    await update(ref(db), { [`rooms/${c}/presence/${me}`]: { online: false, lastSeen: serverTimestamp(), left: true } }).catch(() => {});
   }
   exitRoom();
   screen('home');
@@ -1165,6 +1205,8 @@ $('btn-leave').addEventListener('click', leaveRoom);
 $('btn-close').addEventListener('click', closeRoom);
 $('btn-close2').addEventListener('click', closeRoom);
 $('btn-leave2').addEventListener('click', leaveRoom);
+$('btn-leave-q').addEventListener('click', leaveRoom);
+$('btn-leave-r').addEventListener('click', leaveRoom);
 $('btn-home').addEventListener('click', () => { exitRoom(); screen('home'); });
 $('set-deck').addEventListener('change', (e) => saveSetting('deck', e.target.value));
 $('set-rounds').addEventListener('change', (e) => saveSetting('totalRounds', Number(e.target.value)));
@@ -1174,6 +1216,7 @@ $('join-pin').addEventListener('input', (e) => { e.target.value = e.target.value
 document.querySelectorAll('#options .opt').forEach((b) => b.addEventListener('click', () => {
   if (b.disabled) return;
   selected = Number(b.dataset.i);
+  selectedFor = `${code}:${roundKey}:${S.question && S.question.qid}`;
   render();
 }));
 document.addEventListener('visibilitychange', () => {

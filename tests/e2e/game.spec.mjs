@@ -580,3 +580,95 @@ test('an invite link beats the room this phone was in before', async ({ browser 
   expect(csp).toEqual([]);
   for (const p of [hema, ravi, asha]) await p.context.close();
 });
+
+async function room(browser, { timer = '0', names = ['Hema', 'Arun', 'Bela'] } = {}) {
+  const ps = []; for (const n of names) ps.push(await newPlayer(browser, n, []));
+  const h = ps[0];
+  await h.page.fill('#name', names[0]); await h.page.uncheck('#use-pin'); await h.page.click('#btn-create');
+  await expect(h.page.locator('#screen-lobby')).toBeVisible();
+  const code = (await h.page.locator('#lobby-code').textContent()).trim();
+  for (const p of ps.slice(1)) {
+    await p.page.fill('#name', p.label); await p.page.fill('#join-code', code); await p.page.click('#btn-join');
+    await expect(p.page.locator('#screen-wait')).toBeVisible({ timeout: 30000 });
+    await h.page.locator('#requests li', { hasText: p.label }).getByRole('button', { name: /Admit/ }).click();
+    await expect(p.page.locator('#screen-lobby')).toBeVisible();
+  }
+  await h.page.selectOption('#set-rounds', '5'); await h.page.selectOption('#set-timer', timer);
+  await h.page.selectOption('#set-deck', 'opinion');
+  await expect(ps[1].page.locator('#set-deck')).toHaveValue('opinion');
+  await h.page.click('#btn-start');
+  for (const p of ps) await expect(p.page.locator('#options .opt .otext').first()).not.toHaveText('');
+  return { ps, code };
+}
+const lock = async (p, i) => { await p.page.click(`#options .opt[data-i="${i}"]`); await p.page.click('#btn-lock'); };
+
+test('drops, second tabs and leaving never end a round early or keep a ghost seat', async ({ browser }) => {
+  const { ps: [host, arun, bela], code } = await room(browser, { timer: '60' });
+  const stays = async (p) => { await p.page.waitForTimeout(2500); await expect(p.page.locator('#screen-question')).toBeVisible(); };
+
+  // an option tapped but not locked survives a trip to another app
+  await arun.page.click('#options .opt[data-i="0"]');
+  await arun.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await arun.page.waitForTimeout(1000);
+  await expect(arun.page.locator('#options .opt[data-i="0"]')).toHaveClass(/selected/);
+
+  // closing a second tab must not leave a connected player marked offline
+  const belaUid = await uidOf(bela.page);
+  const tab2 = await bela.context.newPage();
+  await tab2.goto(`/?room=${code}`);
+  await expect(tab2.locator('#screen-question')).toBeVisible();
+  await tab2.waitForTimeout(1000);
+  await tab2.close();
+  await bela.page.waitForTimeout(1500);
+  await expect.poll(async () => (await adminGet(`rooms/${code}/presence/${belaUid}`)).online).toBe(true);
+  await arun.page.click('#btn-lock');
+  await lock(host, 0);
+  await stays(host);                                               // still waiting for Bela
+  await lock(bela, 1);
+  for (const p of [host, arun, bela]) await expect(p.page.locator('#r-outcome')).toHaveAttribute('data-reason', 'crowd');
+
+  // Bela leaves mid-game: nobody waits for her
+  await host.page.click('#btn-next');
+  await expect(bela.page.locator('#q-round')).toHaveText('Round 2 of 5');
+  await expect(host.page.locator('#btn-leave-q')).toBeHidden();
+  bela.page.once('dialog', (d) => d.accept());
+  await bela.page.click('#btn-leave-q');
+  await expect(bela.page.locator('#screen-home')).toBeVisible();
+  await lock(host, 0);
+  await lock(arun, 0);
+  await expect(host.page.locator('#screen-results')).toBeVisible();
+
+  // Arun's app drops off: one pick from the host does not end the round
+  await host.page.click('#btn-next');
+  await expect(host.page.locator('#q-round')).toHaveText('Round 3 of 5');
+  await arun.page.close();
+  await host.page.waitForTimeout(1000);
+  await lock(host, 0);
+  await stays(host);
+  arun.page = await arun.context.newPage();
+  await arun.page.goto('/');
+  await expect(arun.page.locator('#screen-question')).toBeVisible();
+
+  // leaving from the final screen: scores stay, the seats are free in the next game
+  host.page.once('dialog', (d) => d.accept());
+  await host.page.click('#btn-end-q');
+  await arun.page.click('#btn-leave2');
+  await expect(arun.page.locator('#screen-home')).toBeVisible();
+  await expect(host.page.locator('#f-scores li')).toHaveCount(3);
+  await host.page.click('#btn-again');
+  await expect(host.page.locator('#player-count')).toHaveText('(1/12)');
+  for (const p of [host, arun, bela]) await p.context.close();
+});
+
+test('the round ends by itself when the host phone is asleep', async ({ browser }) => {
+  const { ps: [host, arun, bela] } = await room(browser, { timer: '15' });
+  await host.page.close();
+  await lock(arun, 0);
+  await lock(bela, 0);
+  for (const p of [arun, bela]) {
+    await expect(p.page.locator('#screen-results')).toBeVisible({ timeout: 25000 });
+    await expect(p.page.locator('#r-outcome')).toHaveAttribute('data-reason', 'unanimous');
+    await expect(p.page.locator('#btn-leave-r')).toBeVisible();
+  }
+  for (const p of [host, arun, bela]) await p.context.close();
+});
