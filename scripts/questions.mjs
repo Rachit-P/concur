@@ -7,7 +7,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { connect } from './rtdb-auth.mjs';
 
-const PREFIX = { about: 'a', opinion: 'o', corporate: 'c', couple: 'r', popfood: 'f' };
+const PREFIX = { about: 'a', opinion: 'o', corporate: 'c', couple: 'r', popfood: 'f', genz: 'z' };
 const MAX_PER_DECK = 999;    // ids are a letter + 3 digits (see rules/build-rules.mjs)
 const norm = (s) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 const length = (s) => [...s].length;

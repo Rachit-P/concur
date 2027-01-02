@@ -2,6 +2,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails } from '@firebase/rules-unit-testing';
+import { parse, planAdd } from '../../scripts/questions.mjs';
 
 const BANK = JSON.parse(readFileSync(new URL('../../seed/questions.json', import.meta.url), 'utf8'));
 const NAMES = ['Host', 'Asha', 'Bilal', 'Chitra'];
@@ -386,6 +387,13 @@ test('End game now (host only)', async ({ browser }) => {
   await expect(couple).toBeDisabled();
   await setCouple(BANK.couple);
   await expect(couple).toBeEnabled();
+  // the Gen Z deck appears once its questions have been added, and is playable
+  const genz = host.page.locator('#set-deck option[value="genz"]');
+  await expect(genz).toBeDisabled();
+  const fresh = parse(readFileSync(new URL('../../seed/new-questions.txt', import.meta.url), 'utf8')).questions.filter((x) => x.deck === 'genz');
+  await env.withSecurityRulesDisabled((ctx) => ctx.database(DBURL).ref('questionBank/genz').set(planAdd(fresh, {}).add.genz));
+  await expect(genz).toBeEnabled();
+  await host.page.selectOption('#set-deck', 'genz');
   const code2 = (await host.page.locator('#lobby-code').textContent()).trim();
   expect(code2).not.toBe(code);
   for (const p of [arun, bela]) {
@@ -398,6 +406,7 @@ test('End game now (host only)', async ({ browser }) => {
   await host.page.selectOption('#set-timer', '0');
   await expect(arun.page.locator('#set-timer')).toHaveValue('0');
   await host.page.click('#btn-start');
+  await expect(arun.page.locator('#q-kind')).toHaveText('Gen Z');
   for (const p of trio) {                              // everyone picks D (room 1's round 1 was 2x A, 1x B)
     await expect(p.page.locator('#options .opt[data-i="0"] .otext')).not.toHaveText('');
     await p.page.click('#options .opt[data-i="3"]');

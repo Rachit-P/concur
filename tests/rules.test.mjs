@@ -15,6 +15,7 @@ const BANK = {
   corporate: { c001: { q: 'Most passive-aggressive email line?', o: ['Per my last email', 'Just looping back', 'As discussed', 'Gentle reminder'] } },
   couple: { r001: { q: 'Most common couple fight topic?', o: ['Where to eat', 'Phone usage', 'Late replies', 'In-laws'] } },
   popfood: { f001: { q: 'Best 90s TV show?', o: ['Shaktimaan', 'Malgudi Days', 'Hum Paanch', 'Shararat'] } },
+  genz: { z001: { q: 'Best café order?', o: ['Matcha', 'Iced latte', 'Hot chocolate', 'Just fries'] } },
 };
 const OPTS = BANK.opinion.o001.o;
 
@@ -409,7 +410,7 @@ test('host meta updates: allowed for settings, denied for hostUid/createdAt/hasP
   await assertFails(db('host').ref('rooms/ABCDE/meta/totalRounds').set(25));
   await assertFails(db('host').ref('rooms/ABCDE/meta/totalRounds').set(99));
   await assertFails(db('host').ref('rooms/ABCDE/meta/deck').set('spicy'));
-  for (const d of ['corporate', 'couple', 'popfood', 'mixed', 'opinion']) await assertSucceeds(db('host').ref('rooms/ABCDE/meta/deck').set(d));
+  for (const d of ['corporate', 'couple', 'popfood', 'genz', 'mixed', 'opinion']) await assertSucceeds(db('host').ref('rooms/ABCDE/meta/deck').set(d));
   for (const t of [15, 20, 30, 45, 60, 0]) await assertSucceeds(db('host').ref('rooms/ABCDE/meta/timer').set(t));
   for (const t of [10, 25, 90, '30']) await assertFails(db('host').ref('rooms/ABCDE/meta/timer').set(t));
   await assertFails(db('host').ref('rooms/ABCDE/meta/hostUid').set('p1'));
@@ -785,7 +786,7 @@ test('picks of a round dropped by "End game now" are never readable', async () =
   await assertFails(db('host').ref('rooms/ABCDE/rounds/1_1/dropped').remove()); // cannot be undone
 });
 
-test('new decks (corporate / couple / popfood): own options only, type must match the qid prefix', async () => {
+test('new decks (corporate / couple / popfood / genz): own options only, type must match the qid prefix', async () => {
   await seedRoom('ABCDE', { members: ['host', 'p1', 'p2'], status: 'playing' });
   const C = BANK.corporate.c001.o, Rr = BANK.couple.r001.o, F = BANK.popfood.f001.o;
   await assertFails(upd('host', qPayload({ qid: 'c001', type: 'opinion', options: C })));          // wrong type for prefix
@@ -798,6 +799,11 @@ test('new decks (corporate / couple / popfood): own options only, type must matc
   await assertSucceeds(upd('host', qPayload({ qid: 'r001', type: 'couple', options: Rr }, 2, { 'rooms/ABCDE/used/r001': true })));
   await assertSucceeds(db('host').ref('rooms/ABCDE/state/phase').set('results'));
   await assertSucceeds(upd('host', qPayload({ qid: 'f001', type: 'popfood', options: F }, 3, { 'rooms/ABCDE/used/f001': true })));
+  const Z = BANK.genz.z001.o;
+  await admin((d) => d.ref('rooms/ABCDE/state/round').set(4));
+  await assertFails(upd('host', qPayload({ qid: 'z001', type: 'popfood', options: Z }, 4)));
+  await assertFails(upd('host', qPayload({ qid: 'z001', type: 'genz', options: [...Z.slice(0, 3), 'Chai'] }, 4)));
+  await assertSucceeds(upd('host', qPayload({ qid: 'z001', type: 'genz', options: Z }, 4, { 'rooms/ABCDE/used/z001': true })));
   await assertFails(db('host').ref('rooms/ABCDE/used/x001').set(true));
 });
 

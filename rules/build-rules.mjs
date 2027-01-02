@@ -42,7 +42,7 @@ const STATUS_MATCHES_PHASE = (ph, st) => or(
 );
 const obj = (o) => ({ ...o, $other: NO });
 // Question decks: type -> qid prefix. "about" options are players; the others are 4 fixed options.
-const QTYPES = { about: 'a', opinion: 'o', corporate: 'c', couple: 'r', popfood: 'f' };
+const QTYPES = { about: 'a', opinion: 'o', corporate: 'c', couple: 'r', popfood: 'f', genz: 'z' };
 const QID_RE = `/^[${Object.values(QTYPES).join('')}][0-9]{3}$/`;
 const TIMERS = [0, 15, 20, 30, 45, 60];
 
@@ -299,7 +299,7 @@ const question = obj({
   '.validate': and("newData.hasChildren(['qid', 'type', 'options', 'at'])", ...optPairs),
   qid: { '.validate': `newData.isString() && newData.val().matches(${QID_RE})` },
   type: {
-    // the type must match the qid's prefix (a/o/c/r/f)
+    // the type must match the qid's prefix (see QTYPES)
     '.validate': or(...Object.entries(QTYPES).map(([t, p]) =>
       `newData.val() === '${t}' && newData.parent().child('qid').val().beginsWith('${p}')`)),
   },

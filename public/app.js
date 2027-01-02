@@ -27,7 +27,7 @@ const STORE_KEY = 'concur.session';
 // Question decks ("about" = options are the players; the rest have 4 fixed options) and their labels.
 const DECK_LABEL = {
   about: "Who's most likely…", opinion: 'Opinion', corporate: 'Corporate life',
-  couple: 'Couples & relationships', popfood: 'Food & pop culture',
+  couple: 'Couples & relationships', popfood: 'Food & pop culture', genz: 'Gen Z',
 };
 const DECKS = Object.keys(DECK_LABEL);
 
