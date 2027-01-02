@@ -326,6 +326,27 @@ test('End game now (host only)', async ({ browser }) => {
   await expect(arun.page.locator('#set-timer')).toHaveValue('0');
   await host.page.click('#btn-start');
 
+  // the host skips the first question: everyone gets a new one in the same round, picks and double are returned
+  await expect(arun.page.locator('#options .opt[data-i="0"] .otext')).not.toHaveText('');
+  const skipped = await arun.page.locator('#q-text').textContent();
+  await expect(arun.page.locator('#btn-skip')).toBeHidden();
+  await bela.page.click('#btn-double');
+  await expect(host.page.locator('#q-double')).toHaveText('⚡ Bela doubled down this round');
+  await bela.page.click('#options .opt[data-i="1"]');              // chosen, not locked in
+  await arun.page.click('#options .opt[data-i="2"]');
+  await arun.page.click('#btn-lock');
+  await expect(host.page.locator('#q-locked')).toHaveText('🔒 1 of 3 locked in');
+  host.page.once('dialog', (d) => d.accept());
+  await host.page.click('#btn-skip');
+  for (const p of trio) {
+    await expect(p.page.locator('#q-text')).not.toHaveText(skipped);
+    await expect(p.page.locator('#q-round')).toHaveText('Round 1 of 5');
+    await expect(p.page.locator('#q-locked')).toHaveText('🔒 0 of 3 locked in');
+    await expect(p.page.locator('#btn-double')).toBeVisible();
+    await expect(p.page.locator('#options .opt.selected')).toHaveCount(0);
+  }
+  await expect(arun.page.locator('#toast')).toHaveText('The host skipped that question. Here is a new one!');
+
   // round 1: Hema + Arun pick A, Bela picks B -> Hema and Arun score; Bela doubled down and misses
   await expect(bela.page.locator('#options .opt[data-i="0"] .otext')).not.toHaveText('');
   await bela.page.click('#btn-double');

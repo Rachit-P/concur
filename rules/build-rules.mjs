@@ -354,16 +354,53 @@ const doubles = {
   '.read': memberRead,
   $game: {
     $uid: {
-      '.write': and(
-        signedIn, '$uid === auth.uid', isMember, notExpired,
-        '!data.exists()',
-        `${R}.child('state/game').val() + '' === $game`,
-        `${up(3)}.child('rounds/' + newData.val() + '/double').val() === auth.uid`
+      '.write': or(
+        and(
+          signedIn, '$uid === auth.uid', isMember, notExpired,
+          '!data.exists()',
+          `${R}.child('state/game').val() + '' === $game`,
+          `${up(3)}.child('rounds/' + newData.val() + '/double').val() === auth.uid`
+        ),
+        // the host skips the question it was used on: the player gets it back
+        and(
+          hostAlive,
+          '!newData.exists()',
+          `data.val() === ${currentRid}`,
+          `${phase} === 'question'`,
+          `!${up(3)}.child('rounds/' + data.val() + '/double').exists()`,
+          `${up(3)}.child('rounds/' + data.val() + '/question/qid').val() !== ${R}.child('rounds/' + data.val() + '/question/qid').val()`
+        )
       ),
       '.validate': `newData.val() === ${currentRid}`,
     },
   },
 };
+// "Skip question" (host only): the whole current round node is replaced by a different question in one
+// write. Nothing else may survive: picks and locks go, and a double down on it is handed back.
+// This write also covers the paths below $rid, so every part of the new question is checked here.
+const nQ = "newData.child('question')";
+const nBank = `root.child('questionBank/' + ${nQ}.child('type').val() + '/' + ${nQ}.child('qid').val())`;
+const skipOptions = and(...[0, 1, 2, 3].map((i) => {
+  const v = `${nQ}.child('options/${i}').val()`;
+  return or(
+    and(`${nQ}.child('type').val() !== 'about'`, or(...[0, 1, 2, 3].map((k) => `${v} === ${nBank}.child('o/${k}').val()`))),
+    and(`${nQ}.child('type').val() === 'about'`, or(`${v} === 'NOBODY'`, ...SLOTS.map((s) => `${v} === ${R}.child('slots/${s}').val()`)))
+  );
+}));
+const skipQuestion = and(
+  hostAlive,
+  `${phase} === 'question'`,
+  `${currentRid} === $rid`,
+  `${up(2)}.child('state/phase').val() === 'question'`,
+  `${up(2)}.child('state/game').val() + '_' + ${up(2)}.child('state/round').val() === $rid`,
+  "data.child('question').exists()",
+  `${nQ}.child('qid').val() !== data.child('question/qid').val()`,
+  `${nQ}.child('at').val() === now`,
+  `${nBank}.exists()`,
+  ...['picks', 'locked', 'double', 'dropped'].map((k) => `!newData.child('${k}').exists()`),
+  or("!data.child('double').exists()", `!${up(2)}.child('doubles/' + ${R}.child('state/game').val() + '/' + data.child('double').val()).exists()`),
+  skipOptions
+);
 const picksReadable = and(
   or(`${currentRid} !== $rid`, `${phase} === 'results'`, `${phase} === 'final'`),
   // a round abandoned by "End game now" was never revealed: its picks stay private forever
@@ -371,6 +408,7 @@ const picksReadable = and(
 );
 const rounds = {
   $rid: obj({
+    '.write': skipQuestion,
     question,
     // set only by the host, only for the current round, only in the same write that ends the game early
     dropped: {
@@ -393,6 +431,8 @@ const rounds = {
         '.write': and(pickWindow, `${up(2)}.child('locked/' + $uid).val() === true`),
         '.validate': "newData.hasChildren(['option', 'at'])",
         option: { '.validate': intIn(0, 3) },
+        // the question this pick was made for: a pick that crosses a "Skip question" is refused
+        qid: { '.validate': `newData.val() === ${R}.child('rounds/' + $rid + '/question/qid').val()` },
         at: { '.validate': isNow },
       }),
     },
