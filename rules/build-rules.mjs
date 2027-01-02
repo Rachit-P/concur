@@ -192,6 +192,8 @@ const presence = {
     '.validate': "newData.hasChildren(['online', 'lastSeen'])",
     online: { '.validate': 'newData.isBoolean()' },
     lastSeen: { '.validate': isNow },
+    // the player chose to leave (not just a lost connection): the host frees the seat before the next game
+    left: { '.validate': "newData.val() === true && newData.parent().child('online').val() === false" },
   }),
 };
 
@@ -256,9 +258,19 @@ const transition = or(
   // final -> lobby: a new game, round 0
   and(`${oP} === 'final'`, `${nP} === 'lobby'`, `${nR} === 0`, `${nG} === ${oG} + 1`)
 );
+// Once the timer is over (and picks are closed) any player may reveal, so a sleeping host phone cannot
+// freeze the round. Nothing but the phase may change.
+const timeUpReveal = and(
+  signedIn, isMember, notExpired,
+  `${oP} === 'question'`, `${nP} === 'results'`, sameRG,
+  `${R}.child('meta/timer').val() > 0`,
+  "data.child('deadline').isNumber()",
+  "newData.child('deadline').val() === data.child('deadline').val()",
+  "now > data.child('deadline').val() + 2000"
+);
 const state = obj({
   '.read': memberRead,
-  '.write': or(and(creating(1)), hostAlive),
+  '.write': or(and(creating(1)), hostAlive, timeUpReveal),
   '.validate': and(
     "newData.hasChildren(['phase', 'round', 'game'])",
     transition,

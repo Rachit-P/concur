@@ -12,6 +12,7 @@ A free "think like the crowd" party game for 3 to 12 players. Every question has
    - **⚡ Double down:** once per game, tap it on a question to score 2 instead of 1 if the crowd agrees (no penalty if not). Only one player per question: first tap wins.
    - In **About Us**, the 4 options are 4 players drawn each round, favouring whoever has appeared least so far this game (with 3 players, the fourth is "Nobody, honestly").
    - **⏭ Skip question** (host only) swaps the question for a new one in the same round. Everyone picks again, and a double down used on it is given back.
+   - If the host's phone goes to sleep, the round still ends when the timer runs out (with the timer off, it waits for the host). A player who drops off is waited for up to 20 s. **Leave game** lets a guest go mid-game; their seat is freed when the host taps **Play again**.
    - The question screen shows who is still picking. A 🔥 shows scoring streaks of 2+; when one ends, everyone hears about it ("It's done bro 💀").
    - Sounds (🔊 top right to mute): a sad trombone for a hive mind, a split crowd, or someone missing the timer, and a dhol beat on the final results.
    - The final screen hands out awards: 🧠 Crowd Whisperer, 🦄 The Rebel, ⚡ Quick Draw, 👻 The Ghost and 🤝 Soulmates.
