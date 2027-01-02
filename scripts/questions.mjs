@@ -1,6 +1,7 @@
 // Used by the "Questions: add" / "Questions: replace all" GitHub Actions.
 //   node scripts/questions.mjs add|replace [file]      (default file: seed/new-questions.txt)
-// add:     puts the file's questions next to the live ones (questions already there are skipped)
+// add:     puts the file's questions next to the live ones (questions already there are skipped,
+//          but if their options differ in the file, the live options are changed to match)
 // replace: deletes every live question and puts only the file's questions there
 // The whole file is checked first: one bad line and nothing is written.
 import { appendFileSync, readFileSync } from 'node:fs';
@@ -69,7 +70,15 @@ function assignIds(questions, live, keepLive) {
 export function planAdd(questions, live) {
   const have = new Set(Object.values(live).flatMap((d) => Object.values(d)).map((v) => norm(v.q)));
   const fresh = questions.filter((x) => !have.has(norm(x.item.q)));
-  return { add: assignIds(fresh, live, true), skipped: questions.length - fresh.length };
+  // same question, same deck, other options: keep the id, take the file's options
+  const edit = {};
+  for (const { deck, item } of questions) {
+    if (!item.o) continue;
+    for (const [id, v] of Object.entries(live[deck] || {}))
+      if (norm(v.q) === norm(item.q) && JSON.stringify(v.o) !== JSON.stringify(item.o)) (edit[deck] ||= {})[id] = item;
+  }
+  const edited = Object.values(edit).reduce((n, d) => n + Object.keys(d).length, 0);
+  return { add: assignIds(fresh, live, true), edit, skipped: questions.length - fresh.length - edited };
 }
 export const planReplace = (questions, live) => assignIds(questions, live, false);
 
@@ -97,11 +106,12 @@ async function main(mode, file = 'seed/new-questions.txt') {
 
   const live = await read('questionBank');
   if (mode === 'add') {
-    const { add, skipped } = planAdd(questions, live);
-    const changes = Object.fromEntries(Object.entries(add).flatMap(([d, items]) => Object.entries(items).map(([id, v]) => [`${d}/${id}`, v])));
-    const n = Object.keys(changes).length;
-    if (n) await write('PATCH', changes);
-    report(`Added ${n} new question(s). Skipped ${skipped} already in the game.`);
+    const { add, edit, skipped } = planAdd(questions, live);
+    const paths = (plan) => Object.entries(plan).flatMap(([d, items]) => Object.entries(items).map(([id, v]) => [`${d}/${id}`, v]));
+    const added = paths(add), edited = paths(edit);
+    if (added.length + edited.length) await write('PATCH', Object.fromEntries([...added, ...edited]));
+    report(`Added ${added.length} new question(s). Skipped ${skipped} already in the game.`);
+    if (edited.length) report(`Changed the options of ${edited.length} question(s):\n${edited.map(([, v]) => `- ${v.q} ${v.o.join(' / ')}`).join('\n')}`);
   } else {
     // a running game would lose the question on everyone's screen
     const busy = Object.values(await read('rooms')).filter((r) =>

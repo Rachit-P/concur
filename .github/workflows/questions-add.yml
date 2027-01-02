@@ -1,6 +1,7 @@
 name: "Questions: add"
 
-# Adds the questions in seed/new-questions.txt to the live game. Old questions stay; repeats are skipped.
+# Adds the questions in seed/new-questions.txt to the live game. Old questions stay; repeats are skipped,
+# unless their options changed: then the live options are updated.
 on:
   workflow_dispatch:
 

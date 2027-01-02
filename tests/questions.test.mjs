@@ -39,7 +39,7 @@ test('the file in the repo has no mistakes', () => {
 
 test('ids continue after the newest, wrap at 999, and are reused only when none are left', () => {
   const about = (...qs) => qs.map((q) => ({ deck: 'about', item: { q } }));
-  assert.deepEqual(planAdd(about('New?', ' OLD? '), { about: { a007: { q: 'Old?' } } }), { add: { about: { a008: { q: 'New?' } } }, skipped: 1 });
+  assert.deepEqual(planAdd(about('New?', ' OLD? '), { about: { a007: { q: 'Old?' } } }), { add: { about: { a008: { q: 'New?' } } }, edit: {}, skipped: 1 });
   assert.deepEqual(Object.keys(planReplace(about('X?', 'Y?'), { about: { a998: { q: 'Old?' }, a001: { q: 'Older?' } } }).about).sort(), ['a002', 'a999']);
   const full = { about: Object.fromEntries(Array.from({ length: 999 }, (_, i) => ['a' + String(i + 1).padStart(3, '0'), { q: `q${i}` }])) };
   assert.throws(() => planAdd(about('One more?'), full), /999 questions at most/);
@@ -65,6 +65,13 @@ test('add and replace against the database', { skip: !process.env.FIREBASE_DATAB
   assert.equal(run('add', GOOD).status, 0);
   assert.deepEqual(await bank(), added);
   assert.match(run('add', GOOD).stdout, /Added 0 new question\(s\)\. Skipped 2/);
+  assert.deepEqual(await bank(), added);
+
+  // other options for a live question: same id, new options, nothing else touched; another deck's is left alone
+  const edited = run('add', GOOD.replace('| D', '| E') + '[corporate]\nOld couple? | 1 | 2 | 3 | 5');
+  assert.match(edited.stdout, /Added 0 .* Skipped 2 [^]*Changed the options of 1 question\(s\):\n- Best snack\? A \/ B \/ C \/ E/);
+  assert.deepEqual(await bank(), { ...added, opinion: { o001: { q: 'Best snack?', o: ['A', 'B', 'C', 'E'] } } });
+  assert.equal(run('add', GOOD).status, 0);
   assert.deepEqual(await bank(), added);
 
   // one bad line, or a game being played: nothing is written

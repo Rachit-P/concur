@@ -69,7 +69,7 @@ The dev server only adds the local emulator origins to the CSP; the published `i
 ## Updating
 - **Code:** edit files → `git commit -am "update" && git push` (GitHub Actions redeploys automatically).
 - **Questions, from GitHub:** edit `seed/new-questions.txt` on `main` (the file explains the format), then run one of these from the Actions tab. No redeploy needed; open phones get the new questions by themselves.
-  - **Questions: add** keeps the old questions and adds the new ones (repeats are skipped).
+  - **Questions: add** keeps the old questions and adds the new ones (repeats are skipped). To change the options of a question already in the game, write it here, in the same deck, with the new options.
   - **Questions: replace all** deletes every old question and keeps only the file's. The old ones are saved on the run's summary page. It refuses to run while a game is being played. A deck left empty can't be chosen in the lobby.
 - **Questions, back to the original set:** edit `seed/questions.json` → `node tests/validate-questions.mjs` → `npm run seed`. This overwrites anything added or replaced from GitHub.
 - **Rules:** edit `rules/build-rules.mjs` → `node rules/build-rules.mjs` → `npm run test:emu` → `firebase deploy --only database`.
