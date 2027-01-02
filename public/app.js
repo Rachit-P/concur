@@ -27,7 +27,7 @@ const STORE_KEY = 'concur.session';
 // Question decks ("about" = options are the players; the rest have 4 fixed options) and their labels.
 const DECK_LABEL = {
   about: "Who's most likely…", opinion: 'Opinion', corporate: 'Corporate life',
-  couple: 'Couples & relationships', popfood: 'Food & pop culture',
+  couple: 'Couples & relationships', popfood: 'Food & pop culture', genz: 'Gen Z',
 };
 const DECKS = Object.keys(DECK_LABEL);
 
@@ -501,7 +501,15 @@ function onState(v) {
       const base = `rooms/${code}/rounds/${key}`;
       roundUnsubs.push(onValue(ref(db, base + '/double'), (s) => { S.double = s.val(); render(); }, () => {}));
       roundUnsubs.push(onValue(ref(db, `rooms/${code}/doubles/${v.game}/${me}`), (s) => { S.myDouble = s.val(); render(); }, () => {}));
-      roundUnsubs.push(onValue(ref(db, base + '/question'), (s) => { S.question = s.val(); render(); }));
+      roundUnsubs.push(onValue(ref(db, base + '/question'), (s) => {
+        const q = s.val();
+        if (S.question && q && q.qid !== S.question.qid) {   // the host skipped the question
+          selected = null;
+          if (!isHost()) toast('The host skipped that question. Here is a new one!');
+        }
+        S.question = q;
+        render();
+      }));
       roundUnsubs.push(onValue(ref(db, base + '/locked'), (s) => { S.locked = s.val() || {}; render(); hostTick(); }));
       roundUnsubs.push(onValue(ref(db, `${base}/picks/${me}`), (s) => { S.myPick = s.val(); render(); }));
     }
@@ -683,6 +691,7 @@ function renderQuestion() {
   else if (S.myDouble) note.textContent = 'Your double down is used for this game';
   show(note, !!(S.double || S.myDouble));
   show($('btn-force'), isHost());
+  show($('btn-skip'), isHost() && !!q);
   show($('btn-end-q'), isHost());
   $('btn-force').disabled = nLocked < 2 || revealing;
   // timer
@@ -935,21 +944,24 @@ async function saveSetting(key, value) {
 }
 
 const deckHasQuestions = (t) => !!(bank && bank[t] && Object.keys(bank[t]).length);
-function pickQuestion() {
+// except: the question being skipped, which must not come straight back
+function pickQuestion(except = null) {
   const deck = S.meta.deck;
   // Mixed (or a deck that has lost its questions): a random deck each round, among those that have some
-  const live = DECKS.filter(deckHasQuestions);
+  const idsOf = (t) => Object.keys((bank && bank[t]) || {}).filter((id) => id !== except);
+  const live = DECKS.filter((t) => idsOf(t).length);
   if (!live.length) return { type: null, qid: null, needReset: false };
   const type = live.includes(deck) ? deck : live[randomInt(live.length)];
-  let ids = Object.keys((bank && bank[type]) || {});
+  const ids = idsOf(type);
   const fresh = ids.filter((id) => !S.used[id]);
   return { type, qid: (fresh.length ? fresh : ids)[randomInt((fresh.length ? fresh : ids).length)], needReset: !fresh.length };
 }
 
-async function startRound(round, extra = {}) {
+// Starts a round, or (skip) swaps the question of the running one.
+async function startRound(round, extra = {}, skip = null) {
   if (!bank) await loadBank();
   await serverClock();
-  const { type, qid, needReset } = pickQuestion();
+  const { type, qid, needReset } = pickQuestion(skip);
   const item = qid && bank[type] && bank[type][qid];
   if (!item) throw new Error('question bank unavailable');
   let options;
@@ -965,11 +977,29 @@ async function startRound(round, extra = {}) {
   const u = {
     ...extra,
     [`rooms/${code}/state`]: st,
-    [`rooms/${code}/rounds/${rid(game, round)}/question`]: { qid, type, options, at: serverTimestamp() },
     [`rooms/${code}/used/${qid}`]: true,
   };
-  if (needReset) for (const id of Object.keys(S.used)) if (id !== qid) u[`rooms/${code}/used/${id}`] = null;
+  const question = { qid, type, options, at: serverTimestamp() };
+  const path = `rooms/${code}/rounds/${rid(game, round)}`;
+  if (skip) u[path] = { question };                       // also clears the picks and locks of the old question
+  else u[`${path}/question`] = question;
+  if (needReset) for (const id of Object.keys(S.used)) if (id !== qid && id !== skip) u[`rooms/${code}/used/${id}`] = null;
   await update(ref(db), u);
+}
+
+// Host: replace the current question with another one. Same round number; everyone picks again.
+async function skipQuestion() {
+  if (!code || !isHost() || !S.state || S.state.phase !== 'question' || !S.question || revealing) return;
+  const old = S.question.qid;
+  if (Object.keys(S.locked).length && !confirm('Skip this question? Picks already locked in will be cleared.')) return;
+  if (!S.state || S.state.phase !== 'question' || !S.question || S.question.qid !== old) return;
+  const btn = $('btn-skip');
+  btn.disabled = true;
+  // a double down used on this question is given back
+  const extra = S.double ? { [`rooms/${code}/doubles/${S.state.game}/${S.double}`]: null } : {};
+  try { await startRound(S.state.round, extra, old); }
+  catch (e) { console.warn('skip failed', e); toast('Could not skip the question. Try again.'); }
+  finally { btn.disabled = false; }
 }
 
 async function startGame() {
@@ -1023,15 +1053,17 @@ async function doubleDown() {
 async function lockIn() {
   if (selected === null || !S.question || S.state.phase !== 'question') return;
   const k = rid(S.state.game, S.state.round);
+  const q = S.question.qid;
   $('btn-lock').disabled = true;
   try {
     // One single, permanent write: pick + locked flag together.
     await update(ref(db), {
-      [`rooms/${code}/rounds/${k}/picks/${me}`]: { option: selected, at: serverTimestamp() },
+      [`rooms/${code}/rounds/${k}/picks/${me}`]: { option: selected, at: serverTimestamp(), qid: S.question.qid },
       [`rooms/${code}/rounds/${k}/locked/${me}`]: true,
     });
   } catch {
-    toast('Too late, or already locked in.');
+    // no message when the question was skipped under our finger: that has its own
+    if (S.question && S.question.qid === q) toast('Too late, or already locked in.');
     render();
   }
 }
@@ -1125,6 +1157,7 @@ $('btn-force').addEventListener('click', () => {
   if (slotUids().filter((u) => S.locked[u]).length >= 2) reveal();
 });
 $('btn-next').addEventListener('click', nextRound);
+$('btn-skip').addEventListener('click', skipQuestion);
 $('btn-end-q').addEventListener('click', endGameNow);
 $('btn-end-r').addEventListener('click', endGameNow);
 $('btn-again').addEventListener('click', playAgain);

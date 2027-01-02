@@ -3,6 +3,7 @@
 // (opinion, corporate, couple, popfood) where everyone guesses the crowd's pick.
 import { readFileSync } from 'node:fs';
 const bank = JSON.parse(readFileSync(new URL('../seed/questions.json', import.meta.url), 'utf8'));
+// The original five decks. The Gen Z deck is filled only from seed/new-questions.txt.
 // deck -> [id prefix, minimum questions]
 export const DECKS = { about: ['a', 60], opinion: ['o', 60], corporate: ['c', 50], couple: ['r', 50], popfood: ['f', 50] };
 const errors = [];

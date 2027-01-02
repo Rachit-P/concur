@@ -15,6 +15,7 @@ const BANK = {
   corporate: { c001: { q: 'Most passive-aggressive email line?', o: ['Per my last email', 'Just looping back', 'As discussed', 'Gentle reminder'] } },
   couple: { r001: { q: 'Most common couple fight topic?', o: ['Where to eat', 'Phone usage', 'Late replies', 'In-laws'] } },
   popfood: { f001: { q: 'Best 90s TV show?', o: ['Shaktimaan', 'Malgudi Days', 'Hum Paanch', 'Shararat'] } },
+  genz: { z001: { q: 'Best café order?', o: ['Matcha', 'Iced latte', 'Hot chocolate', 'Just fries'] } },
 };
 const OPTS = BANK.opinion.o001.o;
 
@@ -409,7 +410,7 @@ test('host meta updates: allowed for settings, denied for hostUid/createdAt/hasP
   await assertFails(db('host').ref('rooms/ABCDE/meta/totalRounds').set(25));
   await assertFails(db('host').ref('rooms/ABCDE/meta/totalRounds').set(99));
   await assertFails(db('host').ref('rooms/ABCDE/meta/deck').set('spicy'));
-  for (const d of ['corporate', 'couple', 'popfood', 'mixed', 'opinion']) await assertSucceeds(db('host').ref('rooms/ABCDE/meta/deck').set(d));
+  for (const d of ['corporate', 'couple', 'popfood', 'genz', 'mixed', 'opinion']) await assertSucceeds(db('host').ref('rooms/ABCDE/meta/deck').set(d));
   for (const t of [15, 20, 30, 45, 60, 0]) await assertSucceeds(db('host').ref('rooms/ABCDE/meta/timer').set(t));
   for (const t of [10, 25, 90, '30']) await assertFails(db('host').ref('rooms/ABCDE/meta/timer').set(t));
   await assertFails(db('host').ref('rooms/ABCDE/meta/hostUid').set('p1'));
@@ -475,7 +476,9 @@ test('questions: unknown qid, made-up options, wrong type, duplicates, wrong rou
   await assertFails(upd('host', { 'rooms/ABCDE/rounds/1_5/question': { qid: 'o001', type: 'opinion', options: OPTS, at: TS } }));
   // rewriting after creation
   await assertSucceeds(upd('host', qPayload({ qid: 'o001', type: 'opinion', options: OPTS })));
-  await assertFails(db('host').ref('rooms/ABCDE/rounds/1_1/question').set({ qid: 'o002', type: 'opinion', options: BANK.opinion.o002.o, at: TS }));
+  // (a DIFFERENT bank question is "Skip question", see below; it is never possible while picks exist)
+  await assertFails(db('host').ref('rooms/ABCDE/rounds/1_1/question').set({ qid: 'o001', type: 'opinion', options: [...OPTS].reverse(), at: TS }));
+  await assertFails(db('host').ref('rooms/ABCDE/rounds/1_1/question').set({ qid: 'o002', type: 'opinion', options: OPTS, at: TS }));
   await assertFails(db('host').ref('rooms/ABCDE/rounds/1_1/question/options/0').set('Rusk'));
   await assertFails(db('host').ref('rooms/ABCDE/rounds/1_1/question').remove());
 });
@@ -785,7 +788,7 @@ test('picks of a round dropped by "End game now" are never readable', async () =
   await assertFails(db('host').ref('rooms/ABCDE/rounds/1_1/dropped').remove()); // cannot be undone
 });
 
-test('new decks (corporate / couple / popfood): own options only, type must match the qid prefix', async () => {
+test('new decks (corporate / couple / popfood / genz): own options only, type must match the qid prefix', async () => {
   await seedRoom('ABCDE', { members: ['host', 'p1', 'p2'], status: 'playing' });
   const C = BANK.corporate.c001.o, Rr = BANK.couple.r001.o, F = BANK.popfood.f001.o;
   await assertFails(upd('host', qPayload({ qid: 'c001', type: 'opinion', options: C })));          // wrong type for prefix
@@ -798,6 +801,11 @@ test('new decks (corporate / couple / popfood): own options only, type must matc
   await assertSucceeds(upd('host', qPayload({ qid: 'r001', type: 'couple', options: Rr }, 2, { 'rooms/ABCDE/used/r001': true })));
   await assertSucceeds(db('host').ref('rooms/ABCDE/state/phase').set('results'));
   await assertSucceeds(upd('host', qPayload({ qid: 'f001', type: 'popfood', options: F }, 3, { 'rooms/ABCDE/used/f001': true })));
+  const Z = BANK.genz.z001.o;
+  await admin((d) => d.ref('rooms/ABCDE/state/round').set(4));
+  await assertFails(upd('host', qPayload({ qid: 'z001', type: 'popfood', options: Z }, 4)));
+  await assertFails(upd('host', qPayload({ qid: 'z001', type: 'genz', options: [...Z.slice(0, 3), 'Chai'] }, 4)));
+  await assertSucceeds(upd('host', qPayload({ qid: 'z001', type: 'genz', options: Z }, 4, { 'rooms/ABCDE/used/z001': true })));
   await assertFails(db('host').ref('rooms/ABCDE/used/x001').set(true));
 });
 
@@ -845,4 +853,72 @@ test('double down: a new game gives everyone a fresh one; the timer closes it', 
     await d.ref('rooms/FGHJK/rounds/2_1/question').set({ qid: 'o001', type: 'opinion', options: OPTS, at: Date.now() });
   });
   await assertSucceeds(upd('p1', dd('p1', '2_1', 2, 'FGHJK')));
+});
+
+// =====================================================================
+// Skip question
+// =====================================================================
+const Q2 = { qid: 'o002', type: 'opinion', options: BANK.opinion.o002.o, at: TS };
+const skip = (question = Q2, extra = {}, rid = '1_1') => ({
+  'rooms/ABCDE/state': { phase: 'question', round: 1, game: 1, deadline: Date.now() + 20000 },
+  [`rooms/ABCDE/rounds/${rid}`]: { question },
+  'rooms/ABCDE/used/o002': true,
+  ...extra,
+});
+
+test('skip: the host swaps the question, picks are cleared and everyone can pick again', async () => {
+  await seedQuestion('ABCDE', { picks: { p1: 0, p2: 1 } });
+  await assertFails(upd('p1', skip()));
+  await assertFails(upd('outsider', skip()));
+  await assertSucceeds(upd('host', skip()));
+  const round = await readVal('rooms/ABCDE/rounds/1_1');
+  assert.deepEqual(Object.keys(round), ['question']);
+  assert.equal(round.question.qid, 'o002');
+  // a pick made for the old question is refused; one for the new question counts
+  const pick = (qid) => ({ 'rooms/ABCDE/rounds/1_1/picks/p1': { option: 2, at: TS, qid }, 'rooms/ABCDE/rounds/1_1/locked/p1': true });
+  await assertFails(upd('p1', pick('o001')));
+  await assertSucceeds(upd('p1', pick('o002')));
+  await assertSucceeds(upd('p2', pickPayload('p2', 1)));   // phones still on the previous app version
+});
+
+test('skip: an About Us question with the current players works', async () => {
+  await seedQuestion();
+  await assertFails(upd('host', skip({ qid: 'a001', type: 'about', options: ['host', 'p1', 'p2', 'stranger'], at: TS })));
+  await assertSucceeds(upd('host', skip({ qid: 'a001', type: 'about', options: ['host', 'p1', 'p2', 'NOBODY'], at: TS })));
+});
+
+test('skip: the host cannot use it to touch picks, reuse the question or invent one', async () => {
+  await seedQuestion('ABCDE', { picks: { p1: 0 } });
+  const r = 'rooms/ABCDE/rounds/1_1';
+  await assertFails(upd('host', skip({ ...Q2, qid: 'o001', options: OPTS })));               // same question
+  await assertFails(upd('host', skip({ ...Q2, options: OPTS })));                            // options of another question
+  await assertFails(upd('host', skip({ ...Q2, qid: 'o999' })));
+  await assertFails(upd('host', skip({ ...Q2, type: 'about' })));
+  await assertFails(upd('host', skip({ ...Q2, at: 5 })));
+  await assertFails(upd('host', { [r]: { question: Q2, picks: { host: { option: 0, at: TS } }, locked: { host: true } } }));
+  await assertFails(upd('host', { [`${r}/question`]: Q2 }));                                 // would keep p1's old pick
+  await assertFails(upd('host', { [`${r}/question/qid`]: 'o002', [`${r}/question/at`]: TS, [`${r}/picks`]: null, [`${r}/locked`]: null }));
+  await assertFails(upd('host', { [`${r}/picks/p1`]: null }));
+  await assertFails(upd('host', { [`${r}/picks/p1/option`]: 3 }));
+  await assertFails(db('host').ref(r).remove());
+  await assertFails(read('host', `${r}/picks`));
+});
+
+test('skip: only while that question is open', async () => {
+  await seedQuestion('ABCDE', { phase: 'results', picks: { p1: 0, p2: 0, p3: 1 } });
+  await assertFails(upd('host', skip()));
+  await assertFails(upd('host', { 'rooms/ABCDE/rounds/1_1': { question: Q2 } }));
+  await seedQuestion();
+  await admin((d) => d.ref('rooms/ABCDE/state/round').set(2));
+  await assertFails(upd('host', { 'rooms/ABCDE/rounds/1_1': { question: Q2 } }));            // an earlier round
+});
+
+test('skip: a double down on the skipped question is given back, and only then', async () => {
+  await seedQuestion('ABCDE', { timer: 0 });
+  await assertSucceeds(upd('p1', dd('p1')));
+  await assertFails(upd('host', skip()));                                                    // must give it back
+  await assertFails(db('host').ref('rooms/ABCDE/doubles/1/p1').remove());                    // cannot just take it
+  await assertFails(upd('host', { 'rooms/ABCDE/doubles/1/p1': null, 'rooms/ABCDE/rounds/1_1/double': null }));
+  await assertSucceeds(upd('host', skip(Q2, { 'rooms/ABCDE/doubles/1/p1': null })));
+  await assertSucceeds(upd('p1', dd('p1')));
 });
