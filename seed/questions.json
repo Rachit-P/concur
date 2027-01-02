@@ -842,7 +842,7 @@
       "q": "Best spot for office gossip?",
       "o": [
         "Chai point",
-        "Smoking zone",
+        "Parking lot",
         "Cafeteria queue",
         "Washroom mirror"
       ]
@@ -1175,7 +1175,7 @@
       "q": "Favourite Friday-evening move?",
       "o": [
         "Log off at 5:59",
-        "Team drinks",
+        "Team dinner",
         "Leave early 'for a call'",
         "Ignore all emails"
       ]
@@ -1311,7 +1311,7 @@
     "r011": {
       "q": "Most dangerous question from a partner?",
       "o": [
-        "Do I look fat?",
+        "Notice anything different?",
         "Who is she?",
         "Do you know what day it is?",
         "What are you thinking?"
@@ -1636,7 +1636,7 @@
       "q": "How do couples make up after a fight?",
       "o": [
         "Order biryani",
-        "Silent cuddles",
+        "Make chai for each other",
         "Send each other memes",
         "Act like it never happened"
       ]

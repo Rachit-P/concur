@@ -1,6 +1,7 @@
 # New questions for the game. Edit this file on GitHub (pencil icon), commit to main, then open
 # Actions and run one of:
-#   "Questions: add"          keeps the old questions and adds these (repeats are skipped)
+#   "Questions: add"          keeps the old questions and adds these (repeats are skipped; a repeat
+#                             with different options gets the options written here)
 #   "Questions: replace all"  DELETES every old question and keeps only these
 #
 # One question per line, under its deck. Lines starting with # are ignored.
@@ -252,7 +253,7 @@ Most annoying flatmate habit? | Dirty dishes | Eating your food | Loud calls | N
 What's always missing in a bachelor flat? | Clean plates | Curtains | Salt | Toilet cleaner
 First thing to buy for a new flat? | Mattress | Wi-Fi | Induction stove | Fridge
 Live with parents or move out? | With parents | Alone | With flatmates | Same building, next floor
-Best thing about living alone? | No questions | Silence | Any-time dinner | No pants
+Best thing about living alone? | No questions | Silence | Any-time dinner | My own rules
 Worst thing about living alone? | Cooking for one | Falling sick | Lizards | Too quiet
 Buy a house or rent forever? | Buy early | Rent forever | Buy after 40 | Wait for the inheritance
 What do people do first on salary day? | Pay bills | Order food | Check the balance twice | Invest
@@ -317,8 +318,12 @@ How long could you live without a phone? | 1 hour | 1 day | 1 week | 1 month
 What will everyone miss in 20 years? | Cash | Driving your own car | Handwriting | Privacy
 
 [corporate]
+Best spot for office gossip? | Chai point | Parking lot | Cafeteria queue | Washroom mirror
+Favourite Friday-evening move? | Log off at 5:59 | Team dinner | Leave early 'for a call' | Ignore all emails
 
 [couple]
+Most dangerous question from a partner? | Notice anything different? | Who is she? | Do you know what day it is? | What are you thinking?
+How do couples make up after a fight? | Order biryani | Make chai for each other | Send each other memes | Act like it never happened
 
 [popfood]
 
@@ -327,7 +332,7 @@ Biggest ick on a first date? | Rude to the waiter | Talks only about the ex | On
 Instant aura loss? | Tripping in public | Voice cracking | Waving at the wrong person | Mom calling on speaker
 Fastest way to gain aura? | Paying for everyone | Staying calm in a fight | One perfect comeback | Parallel parking in one go
 Most overused Gen Z word? | Bro | Literally | Vibe | Slay
-Which slang should retire first? | Skibidi | Sigma | 6-7 | Gyat
+Which slang should retire first? | Skibidi | Sigma | 6-7 | Rizz
 Best word for a big fight in the group? | Kalesh | Drama | Scene | Beef
 What does 'k' in a chat mean? | They're angry | They're busy | They're done with you | Just okay
 What does 'seen' with no reply mean? | Not interested | Busy | Planning a reply | Forgot
